@@ -97,3 +97,11 @@ export const actualizarFactura = async (facturaId, data) => {
 export { FACTURA_ENDPOINTS }
 
 
+/**
+ * Sincroniza con la DGII los estados de los comprobantes electrónicos
+ * pendientes de las facturas recientes (último mes).
+ */
+export const actualizarEstadosDgii = async () => {
+  const { data } = await api.post(FACTURA_ENDPOINTS.actualizarEstadosDgii)
+  return data
+}

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { Search, Trash2 } from "lucide-react";
+import { Search, Trash2, AlertTriangle } from "lucide-react";
 import {
   useActualizarFactura,
   useSearchClientes,
@@ -11,17 +11,51 @@ import { PrecioSelectorModal } from "../../common/PrecioSelectorModal";
 import {
   TIPO_FACTURA,
   TIPO_COMPROBANTE,
-  TIPO_COMPROBANTE_API,
+  METODO_PAGO_API,
   METODOS_PAGO,
+  CODIGOS_MODIFICACION,
 } from "../../../constants/facturacion";
 
+// ======================================================
+// Helper: resolver el comprobante a partir del valor entrante
+// (el backend guarda TipoComprobante como int 1..5)
+// ======================================================
+const resolverComprobante = (tipoComprobante) => {
+  if (tipoComprobante == null || tipoComprobante === "") {
+    return TIPO_COMPROBANTE[1]; // E32 por defecto
+  }
+
+  // Si llega como número (1..5)
+  const porValor = TIPO_COMPROBANTE.find(
+    (t) => t.valor === Number(tipoComprobante),
+  );
+  if (porValor) return porValor;
+
+  // Si llega como código string ("E31", "B01", etc.)
+  const porCodigo = TIPO_COMPROBANTE.find(
+    (t) => t.codigo === String(tipoComprobante),
+  );
+  if (porCodigo) return porCodigo;
+
+  // Fallback
+  return TIPO_COMPROBANTE[1];
+};
+
 export function EditarFacturaModal({ factura, onClose, onSaveSuccess }) {
-  const [tipoPago, setTipoPago] = useState(factura.tipoPago || "Efectivo");
+  const comprobanteInicial = resolverComprobante(factura.tipoComprobante);
+  const facturaEmitida = Boolean(factura?.comprobante);
+
+  const [tipoPago, setTipoPago] = useState(
+    // El backend expone metodoPago como int; el select trabaja con el label
+    Object.entries(METODO_PAGO_API).find(
+      ([, v]) => v === Number(factura.metodoPago),
+    )?.[0] || "Efectivo",
+  );
   const [tipoFactura, setTipoFactura] = useState(
     factura.tipo ? 1 : (factura.tipoFactura ?? 0),
   );
   const [tipoComprobante, setTipoComprobante] = useState(
-    factura.tipoComprobante ?? "B02",
+    comprobanteInicial.codigo,
   );
   const [clienteSel, setClienteSel] = useState(
     factura.clienteId
@@ -32,6 +66,22 @@ export function EditarFacturaModal({ factura, onClose, onSaveSuccess }) {
     factura.nombreCliente || "",
   );
   const [clienteSearch, setClienteSearch] = useState("");
+
+  // Nota de Crédito (solo lectura en edición: una NC no se "edita")
+  const [ncfModificado, setNcfModificado] = useState(
+    factura.ncfModificado || "",
+  );
+  const [fechaNcfModificado, setFechaNcfModificado] = useState(
+    factura.fechaNcfModificado
+      ? String(factura.fechaNcfModificado).slice(0, 10)
+      : "",
+  );
+  const [codigoModificacion, setCodigoModificacion] = useState(
+    factura.codigoModificacion || "",
+  );
+  const [razonModificacion, setRazonModificacion] = useState(
+    factura.razonModificacion || "",
+  );
 
   const [detalles, setDetalles] = useState([]);
   const [busqueda, setBusqueda] = useState("");
@@ -46,8 +96,13 @@ export function EditarFacturaModal({ factura, onClose, onSaveSuccess }) {
     onClose();
   });
 
-  const requiereRNC =
-    TIPO_COMPROBANTE_API[tipoComprobante]?.requiereRNC ?? false;
+  const comprobanteActual = TIPO_COMPROBANTE.find(
+    (t) => t.codigo === tipoComprobante,
+  );
+
+  const requiereRNC = comprobanteActual?.requiereRNC ?? false;
+  const requiereNcfModificado =
+    comprobanteActual?.requiereNcfModificado ?? false;
 
   // Cargar detalles existentes normalizando nombres del DTO
   useEffect(() => {
@@ -122,6 +177,8 @@ export function EditarFacturaModal({ factura, onClose, onSaveSuccess }) {
           cantidad: 1,
           precio,
           itbisPorc: p.itbisPorc ?? p.itbis ?? 0,
+          costo: p.costo ?? 0,
+          comision: 0,
         },
       ];
     });
@@ -155,9 +212,37 @@ export function EditarFacturaModal({ factura, onClose, onSaveSuccess }) {
     }
 
     if (requiereRNC && !clienteSel?.cedula) {
-      alert(`El comprobante ${tipoComprobante} requiere un cliente con RNC.`);
+      alert(
+        `El comprobante ${tipoComprobante} requiere un cliente con RNC/Cédula.`,
+      );
       return;
     }
+
+    if (requiereNcfModificado) {
+      if (!ncfModificado.trim()) {
+        alert("La Nota de Crédito requiere el NCF/e-NCF modificado.");
+        return;
+      }
+      if (!fechaNcfModificado) {
+        alert("La Nota de Crédito requiere la fecha del NCF modificado.");
+        return;
+      }
+      if (!codigoModificacion) {
+        alert("La Nota de Crédito requiere el código de modificación.");
+        return;
+      }
+      if (!razonModificacion.trim()) {
+        alert("La Nota de Crédito requiere la razón de modificación.");
+        return;
+      }
+    }
+
+    // El backend recalcula totales; solo enviamos productos, cantidades y descuentos.
+    const detallesPayload = detalles.map((d) => ({
+      productoId: d.productoId,
+      cantidad: d.cantidad,
+      descuento: 0, // el modal no maneja descuento por línea
+    }));
 
     actualizarMutation.mutate({
       facturaId: factura.facturaId,
@@ -165,21 +250,26 @@ export function EditarFacturaModal({ factura, onClose, onSaveSuccess }) {
         clienteId: clienteSel?.clienteId || null,
         nombreCliente:
           clienteSel?.nombre || nombreCliente || "Consumidor Final",
+
         tipo: tipoFactura === 1,
-        tipoComprobante,
-        metodoPago: tipoFactura === 1 ? null : tipoPago,
-        detalles: detalles.map((d) => {
-          const base = d.precio * d.cantidad;
-          const itbisD = base * (d.itbisPorc / 100);
-          return {
-            productoId: d.productoId,
-            cantidad: d.cantidad,
-            subTotal: base + itbisD,
-            itbis: itbisD,
-            costo: d.costo ?? 0,
-            comision: d.comision ?? 0,
-          };
-        }),
+
+        // El backend espera int (1..5), no el código string
+        tipoComprobante: comprobanteActual?.valor ?? 2,
+
+        // El backend espera int (1..4), no el label
+        metodoPago: tipoFactura === 1 ? null : (METODO_PAGO_API[tipoPago] ?? 1),
+
+        detalles: detallesPayload,
+
+        // Solo Nota de Crédito (E34)
+        ...(requiereNcfModificado
+          ? {
+              ncfModificado: ncfModificado.trim(),
+              fechaNcfModificado,
+              codigoModificacion,
+              razonModificacion: razonModificacion.trim(),
+            }
+          : {}),
       },
     });
   };
@@ -228,14 +318,14 @@ export function EditarFacturaModal({ factura, onClose, onSaveSuccess }) {
             </select>
           </div>
           <div>
-            <label className="label">Comprobante (NCF)</label>
+            <label className="label">Comprobante (e-CF)</label>
             <select
               className="input"
               value={tipoComprobante}
               onChange={(e) => setTipoComprobante(e.target.value)}
             >
               {TIPO_COMPROBANTE.map((t) => (
-                <option key={t.value} value={t.value}>
+                <option key={t.codigo} value={t.codigo}>
                   {t.label}
                 </option>
               ))}
@@ -257,6 +347,81 @@ export function EditarFacturaModal({ factura, onClose, onSaveSuccess }) {
             </select>
           </div>
         </div>
+
+        {/* Avisos de comprobante */}
+        {requiereRNC && (
+          <div className="mb-4 flex items-start gap-2 p-2 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-600">
+            <AlertTriangle size={15} className="mt-0.5 shrink-0" />
+            <p className="text-xs">
+              Este comprobante requiere un cliente con RNC o cédula.
+            </p>
+          </div>
+        )}
+
+        {/* Datos Nota de Crédito */}
+        {requiereNcfModificado && (
+          <div className="mb-4 rounded-xl border border-red-500/30 p-3 space-y-3">
+            <p className="text-xs font-semibold text-red-600">
+              Datos del comprobante modificado (Nota de Crédito E34)
+            </p>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="label">
+                  NCF/e-NCF modificado <span className="text-red-500">*</span>
+                </label>
+                <input
+                  className="input"
+                  placeholder="Ej: E310000000001"
+                  value={ncfModificado}
+                  onChange={(e) => setNcfModificado(e.target.value)}
+                />
+              </div>
+
+              <div>
+                <label className="label">
+                  Fecha NCF modificado <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="date"
+                  className="input"
+                  value={fechaNcfModificado}
+                  onChange={(e) => setFechaNcfModificado(e.target.value)}
+                />
+              </div>
+
+              <div>
+                <label className="label">
+                  Código de modificación <span className="text-red-500">*</span>
+                </label>
+                <select
+                  className="input"
+                  value={codigoModificacion}
+                  onChange={(e) => setCodigoModificacion(e.target.value)}
+                >
+                  <option value="">Seleccione...</option>
+                  {CODIGOS_MODIFICACION.map((c) => (
+                    <option key={c.value} value={c.value}>
+                      {c.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="label">
+                  Razón de modificación <span className="text-red-500">*</span>
+                </label>
+                <input
+                  className="input"
+                  placeholder="Motivo de la nota de crédito..."
+                  value={razonModificacion}
+                  onChange={(e) => setRazonModificacion(e.target.value)}
+                />
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Cliente */}
         <div className="mb-4">
@@ -533,12 +698,32 @@ export function EditarFacturaModal({ factura, onClose, onSaveSuccess }) {
           <button onClick={onClose} className="btn-secondary flex-1">
             Cancelar
           </button>
-          <button
+          {/* <button
             onClick={handleGuardar}
             disabled={actualizarMutation.isPending || detalles.length === 0}
             className="btn-primary flex-1"
           >
             {actualizarMutation.isPending ? "Guardando..." : "Guardar cambios"}
+          </button> */}
+          <button
+            onClick={handleGuardar}
+            disabled={
+              actualizarMutation.isPending ||
+              detalles.length === 0 ||
+              facturaEmitida
+            }
+            className="btn-primary flex-1"
+            title={
+              facturaEmitida
+                ? "No se puede editar un e-CF ya emitido"
+                : undefined
+            }
+          >
+            {facturaEmitida
+              ? "No editable (e-CF emitido)"
+              : actualizarMutation.isPending
+                ? "Guardando..."
+                : "Guardar cambios"}
           </button>
         </div>
       </div>

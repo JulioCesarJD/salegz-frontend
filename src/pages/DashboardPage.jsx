@@ -291,7 +291,7 @@ export function DashboardPage() {
       )}
 
       {/* ── Nuevos módulos ── */}
-      {puedeReportes && (
+      {/* {puedeReportes && (
         <div>
           <h2
             className="text-xs sm:text-sm font-bold uppercase tracking-wide mb-2 sm:mb-3"
@@ -330,10 +330,10 @@ export function DashboardPage() {
             />
           </div>
         </div>
-      )}
+      )} */}
 
       {/* ── Valor del inventario ── */}
-      {puedeProductos && (
+      {/* {puedeProductos && (
         <div>
           <h2
             className="text-xs sm:text-sm font-bold uppercase tracking-wide mb-2 sm:mb-3"
@@ -423,7 +423,7 @@ export function DashboardPage() {
             </div>
           </div>
         </div>
-      )}
+      )} */}
 
       {/* ── Tablas responsivas ── */}
       {puedeReportes && (

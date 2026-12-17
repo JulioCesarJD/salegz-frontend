@@ -31,7 +31,7 @@ import { CuentaPorCobrarPage } from "./pages/CuentaPorCobrarPage";
 import { CuentasPagarPage } from "./pages/CuentasPagarPage";
 import { OrdenesPage } from "./pages/OrdenesPage";
 import { NotasCreditoPage } from "./pages/NotasCreditoPage";
-import { NcfPage } from "./pages/NcfPage";
+// import { NcfPage } from "./pages/NcfPage";
 import { FiscalPage } from "./pages/FiscalPage";
 import { EscuelasPage } from "./pages/EscuelasPage";
 import { MenuComidaPage } from "./pages/MenuComidaPage";
@@ -40,6 +40,7 @@ import { MenuSemanalPage } from "./pages/MenuSemanalPage";
 import { PostresPage } from "./pages/PostresPage";
 import { ConducesPage } from "./pages/ConducesPage";
 import { NuevaFacturaPage } from "./pages/NuevaFacturaPage";
+import ComprobantesPage from "./pages/ComprobantesPage";
 
 const qc = new QueryClient({
   defaultOptions: { queries: { retry: 1, staleTime: 30_000 } },
@@ -308,14 +309,9 @@ export default function App() {
                 </PermissionRoute>
               }
             />
-            <Route
-              path="ncf"
-              element={
-                <AdminRoute>
-                  <NcfPage />
-                </AdminRoute>
-              }
-            />
+
+            <Route path="/comprobantes" element={<ComprobantesPage />} />
+
             <Route
               path="fiscal"
               element={

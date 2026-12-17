@@ -75,4 +75,8 @@ export const FACTURA_ENDPOINTS = Object.freeze({
   saldoCliente: (clienteId) => `/api/facturas/cliente/${clienteId}/saldo`,
   cancelar: (id) => `/api/facturas/${id}/cancelar`,
   abonar: (id) => `/api/facturas/${id}/abonar`,
+  actualizarEstadosDgii: '/api/facturas/actualizar-estados-dgii', 
 })
+
+
+ 

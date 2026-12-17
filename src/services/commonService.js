@@ -30,3 +30,5 @@ export const getControlesEmpresa = async (empresaId) => {
   if (!id) throw new Error('El usuario no tiene una empresa asociada.')
   return controlesService.getControles(id)
 }
+
+ 

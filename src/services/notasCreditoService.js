@@ -1,41 +1,64 @@
-import api from '../lib/api'
-import { cleanParams, unwrapPaged } from './_helpers'
+import api from "../lib/api";
+import { cleanParams, unwrapPaged } from "./_helpers";
 
-const BASE = '/api/notas-credito'
+const BASE = "/api/notas-credito";
 
-/** GET /api/notas-credito?search=&facturaId=&fechaDesde=&fechaHasta=&page=&pageSize= */
+/**
+ * GET /api/notas-credito
+ */
 export const getNotasCredito = async (params = {}) => {
-  const { data } = await api.get(BASE, { params: cleanParams(params) })
-  return unwrapPaged(data)
-}
+  const { data } = await api.get(BASE, {
+    params: cleanParams(params),
+  });
+ 
+  // Admite tanto respuesta directa como respuesta envuelta.
+  const result = data?.data ?? data?.result ?? data;
 
-export const getNotasCreditoPaged = async (params = {}) => {
-  const { data } = await api.get(BASE, { params: cleanParams(params) })
-  return data
-}
+  const items =
+    result?.items ??
+    result?.Items ??
+    (Array.isArray(result) ? result : []);
 
-/** GET /api/notas-credito/{id} — endpoint real de la API. */
+  return {
+    ...result,
+    items,
+    totalCount:
+      result?.totalCount ??
+      result?.TotalCount ??
+      items.length,
+  };
+};
+
+/**
+ * GET /api/notas-credito/{id}
+ */
 export const getNotaCreditoById = async (notaCreditoId) => {
-  const { data } = await api.get(`${BASE}/${notaCreditoId}`)
-  return data
-}
+  const { data } = await api.get(`${BASE}/${notaCreditoId}`);
+
+  return data;
+};
 
 /**
  * POST /api/notas-credito
- * Payload real: { facturaId, razonModificacion, detalles: [{ productoId, cantidad }] }
- * El servidor calcula Total/ITBIS, genera comprobante fiscal y reduce la
- * factura original en la misma transacción.
  */
-export const createNotaCredito = async (data) => {
-  const { data: result } = await api.post(BASE, {
-    facturaId: data.facturaId,
-    razonModificacion: data.razonModificacion ?? '',
-    detalles: (data.detalles ?? []).map((d) => ({
-      productoId: d.productoId,
-      cantidad: parseFloat(d.cantidad) || 0,
+export const createNotaCredito = async (request) => {
+  const payload = {
+    facturaId: Number(request.facturaId),
+    codigoModificacion: Number(request.codigoModificacion),
+    razonModificacion: String(
+      request.razonModificacion ?? "",
+    ).trim(),
+    detalles: (request.detalles ?? []).map((detalle) => ({
+      facturaDetalleId: Number(detalle.facturaDetalleId),
+      cantidad: Number(detalle.cantidad),
     })),
-  })
-  return result
-}
+  };
 
-export { BASE as NOTA_CREDITO_ENDPOINTS_BASE }
+  // No agregar try/catch aquí.
+  // Axios debe propagar el error hasta useMutation.
+  const { data } = await api.post(BASE, payload);
+
+  return data;
+};
+
+export { BASE as NOTA_CREDITO_ENDPOINTS_BASE };

@@ -1,50 +1,92 @@
-import React, { useState } from "react";
-import { Printer, Pencil } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { Printer, Pencil, AlertTriangle } from "lucide-react";
 import { useFactura, useEmpresaInfo } from "../../../hooks/useFacturas";
 import {
   ESTADO_FACTURA,
-  TIPO_COMPROBANTE_API,
+  ESTADO_COMPROBANTE,
+  TIPO_COMPROBANTE,
+  METODO_PAGO_UI,
+  CODIGOS_MODIFICACION,
 } from "../../../constants/facturacion";
 import { fmt } from "../../../utils/format";
 import { EditarFacturaModal } from "./EditarFacturaModal";
 import { printFactura } from "../../../utils/print/printFactura";
 
-const METODO_PAGO_LABEL = {
-  1: "Efectivo",
-  2: "Cheque",
-  3: "Tarjeta",
-  4: "Transferencia",
-};
+import { useQuery } from "@tanstack/react-query";
+import * as commonService from "../../../services/commonService";
+
+import * as clientesService from "../../../services/clientesService";
+
+// --- Helpers ---
 
 const estadoKey = (estado) => {
   if (estado == null) return null;
   if (typeof estado === "string") return estado;
-  return (
-    { 0: "Cancelado", 1: "Activo", 2: "Saldado", 3: "CuentaAbierta" }[estado] ??
-    estado
-  );
+  return ESTADO_FACTURA[estado] ?? null;
 };
 
 const tipoPagoLabel = (f) =>
-  f?.tipo ? "Crédito" : METODO_PAGO_LABEL[f?.metodoPago] || "—";
+  f?.tipo ? "Crédito" : METODO_PAGO_UI[f?.metodoPago] || "—";
 
-const comprobanteLabel = (f) => {
+const getComprobanteInfo = (f) => {
   const tc = f?.tipoComprobante;
-  if (!tc) return "—";
-  // Si llega como string B01/B02...
-  if (TIPO_COMPROBANTE_API[tc]) {
-    return `${tc} · ${TIPO_COMPROBANTE_API[tc].label}`;
+  if (tc == null) return null;
+
+  if (typeof tc === "string") {
+    const found = TIPO_COMPROBANTE.find((c) => c.codigo === tc);
+    if (found) return found;
+    const legacy = { B01: "E31", B02: "E32", B14: "E44", B15: "E45" };
+    const mapped = legacy[tc];
+    return mapped ? TIPO_COMPROBANTE.find((c) => c.codigo === mapped) : null;
   }
-  // Si llega como enum numérico
-  const map = { 0: "B01", 1: "B02", 2: "B14", 3: "B15" };
-  const key = map[tc];
-  return key ? `${key} · ${TIPO_COMPROBANTE_API[key]?.label}` : String(tc);
+
+  return TIPO_COMPROBANTE.find((c) => c.valor === tc) ?? null;
+};
+
+const estadoComprobanteLabel = (estado) =>
+  estado == null ? "—" : (ESTADO_COMPROBANTE[estado] ?? String(estado));
+
+const codigoModificacionLabel = (codigo) => {
+  if (!codigo) return null;
+  const found = CODIGOS_MODIFICACION.find(
+    (c) => String(c.value) === String(codigo),
+  );
+  return found?.label ?? codigo;
 };
 
 export function FacturaDetalle({ facturaId, onClose }) {
   const { data: f, isLoading: loadingF } = useFactura(facturaId);
   const { empresa, control, isLoading: loadingE } = useEmpresaInfo();
   const [editando, setEditando] = useState(false);
+
+  // const { data: cliente } = useQuery({
+  //   queryKey: ["cliente", f?.clienteId],
+  //   queryFn: () => commonService.getClienteById(f.clienteId),
+  //   enabled: !!f?.clienteId,
+  // });
+
+  const { data: cliente } = useQuery({
+    queryKey: ["cliente", f?.clienteId],
+    queryFn: () => clientesService.getClienteById(f.clienteId), // <-- Usamos clientesService
+    enabled: !!f?.clienteId,
+  });
+
+  useEffect(() => {
+    if (cliente) console.log("Datos del cliente:", cliente);
+  }, [cliente]);
+
+  // ======================================================
+  // LOG DE DEPURACIÓN: mensajeDgii
+  // ======================================================
+  // useEffect(() => {
+  //   if (!f) return;
+  //   console.log("[FacturaDetalle] Factura #%s", f.facturaId);
+  //   console.log("  estadoComprobante:", f.estadoComprobante);
+  //   console.log("  urlDgii:", f.urlDgii);
+  //   console.log("  codigoSeguridad:", f.codigoSeguridad);
+  //   console.log("  fechaFirma:", f.fechaFirma);
+  //   console.log("  mensajeDgii:", f.mensajeDgii); // 👈 NUEVO
+  // }, [f]);
 
   const handlePrint = () => {
     if (f && empresa && control) printFactura(f, empresa, control);
@@ -59,8 +101,10 @@ export function FacturaDetalle({ facturaId, onClose }) {
       </div>
     );
 
-  const estadoNorm = estadoKey(f?.estado);
-  const esCuentaAbierta = estadoNorm === "CuentaAbierta" || f?.estado === 3;
+  const estadoLabel = estadoKey(f?.estado);
+  const esCuentaAbierta = f?.estado === 3;
+  const comprobanteInfo = getComprobanteInfo(f);
+  const esNotaCredito = comprobanteInfo?.codigo === "E34";
 
   return (
     <div
@@ -68,6 +112,7 @@ export function FacturaDetalle({ facturaId, onClose }) {
       onClick={(e) => e.target === e.currentTarget && onClose()}
     >
       <div className="modal-box max-w-2xl">
+        {/* Header */}
         <div className="flex items-center justify-between mb-5">
           <div>
             <h2
@@ -85,7 +130,15 @@ export function FacturaDetalle({ facturaId, onClose }) {
             </p>
           </div>
           <div className="flex items-center gap-2">
-            {ESTADO_FACTURA[estadoNorm] ?? estadoNorm ?? "—"}
+            <span
+              className="text-xs px-2 py-1 rounded-md font-semibold"
+              style={{
+                backgroundColor: "var(--bg-tertiary)",
+                color: "var(--text-primary)",
+              }}
+            >
+              {estadoLabel ?? "—"}
+            </span>
             <button
               onClick={onClose}
               className="btn-ghost btn-icon text-lg leading-none rounded-lg"
@@ -95,11 +148,157 @@ export function FacturaDetalle({ facturaId, onClose }) {
           </div>
         </div>
 
+        {/* Bloque e-CF */}
+        {comprobanteInfo && (
+          <div
+            className="p-3 rounded-lg mb-5 grid grid-cols-2 gap-3"
+            style={{ backgroundColor: "var(--bg-tertiary)" }}
+          >
+            <div>
+              <p className="text-xs" style={{ color: "var(--text-muted)" }}>
+                Comprobante (e-CF)
+              </p>
+              <p
+                className="font-semibold text-sm mt-0.5"
+                style={{ color: "var(--text-primary)" }}
+              >
+                {comprobanteInfo.codigo} · {comprobanteInfo.label}
+              </p>
+            </div>
+            <div>
+              <p className="text-xs" style={{ color: "var(--text-muted)" }}>
+                Estado DGII
+              </p>
+              <p
+                className="font-semibold text-sm mt-0.5"
+                style={{ color: "var(--text-primary)" }}
+              >
+                {f?.estadoComprobante ??
+                  estadoComprobanteLabel(f?.estadoComprobante)}
+              </p>
+            </div>
+            {f?.ncf && (
+              <div>
+                <p className="text-xs" style={{ color: "var(--text-muted)" }}>
+                  NCF
+                </p>
+                <p
+                  className="font-mono text-sm mt-0.5"
+                  style={{ color: "var(--text-primary)" }}
+                >
+                  {f.ncf}
+                </p>
+              </div>
+            )}
+            {f?.codigoSeguridad && (
+              <div>
+                <p className="text-xs" style={{ color: "var(--text-muted)" }}>
+                  Código de seguridad
+                </p>
+                <p
+                  className="font-mono text-sm mt-0.5"
+                  style={{ color: "var(--text-primary)" }}
+                >
+                  {f.codigoSeguridad}
+                </p>
+              </div>
+            )}
+            {f?.ncfModificado && (
+              <div>
+                <p className="text-xs" style={{ color: "var(--text-muted)" }}>
+                  NCF modificado
+                </p>
+                <p
+                  className="font-mono text-sm mt-0.5"
+                  style={{ color: "var(--text-primary)" }}
+                >
+                  {f.ncfModificado}
+                </p>
+              </div>
+            )}
+            {esNotaCredito &&
+              codigoModificacionLabel(f?.codigoModificacion) && (
+                <div className="col-span-2">
+                  <p className="text-xs" style={{ color: "var(--text-muted)" }}>
+                    Código de modificación
+                  </p>
+                  <p
+                    className="font-semibold text-sm mt-0.5"
+                    style={{ color: "var(--text-primary)" }}
+                  >
+                    {f.codigoModificacion} ·{" "}
+                    {codigoModificacionLabel(f.codigoModificacion)}
+                  </p>
+                </div>
+              )}
+            {/* {f?.urlDgii && (
+              <div className="col-span-2">
+                <p className="text-xs" style={{ color: "var(--text-muted)" }}>
+                  Verificar en DGII
+                </p>
+                <a
+                  href={f.urlDgii}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-xs text-blue-500 hover:underline break-all"
+                >
+                  {f.urlDgii}
+                </a>
+              </div>
+            )} */}
+          </div>
+        )}
+
+        {/* Mensaje DGII (Aceptado Condicional / Rechazado) */}
+        {f?.mensajeDgii && (
+          <div
+            className="p-3 rounded-lg mb-5 flex gap-2 items-start"
+            style={{
+              backgroundColor:
+                f.estadoComprobante === "Rechazado"
+                  ? "rgba(239,68,68,0.10)"
+                  : "rgba(245,158,11,0.10)",
+              border: `1px solid ${
+                f.estadoComprobante === "Rechazado"
+                  ? "rgba(239,68,68,0.25)"
+                  : "rgba(245,158,11,0.25)"
+              }`,
+            }}
+          >
+            <AlertTriangle
+              size={16}
+              className="mt-0.5 flex-shrink-0"
+              style={{
+                color:
+                  f.estadoComprobante === "Rechazado" ? "#ef4444" : "#f59e0b",
+              }}
+            />
+            <div className="min-w-0">
+              <p
+                className="text-xs font-semibold"
+                style={{
+                  color:
+                    f.estadoComprobante === "Rechazado" ? "#ef4444" : "#f59e0b",
+                }}
+              >
+                Mensaje DGII
+              </p>
+              <pre
+                className="text-xs mt-0.5 whitespace-pre-wrap break-words font-sans"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                {f.mensajeDgii}
+              </pre>
+            </div>
+          </div>
+        )}
+
+        {/* Datos generales */}
         <div className="grid grid-cols-2 gap-3 mb-5">
           {[
             ["Cliente", f?.nombreCliente],
+            ["RNC / Cédula", cliente?.cedula || f?.cliente?.cedula || "—"],
             ["Tipo pago", tipoPagoLabel(f)],
-            ["Comprobante", comprobanteLabel(f)],
             [
               "Vence",
               f?.fechaVencimiento
@@ -125,6 +324,7 @@ export function FacturaDetalle({ facturaId, onClose }) {
           ))}
         </div>
 
+        {/* Detalles */}
         <div className="tbl-wrap mb-4">
           <table className="tbl">
             <thead>
@@ -152,6 +352,7 @@ export function FacturaDetalle({ facturaId, onClose }) {
           </table>
         </div>
 
+        {/* Totales */}
         <div
           className="space-y-2 border-t pt-4"
           style={{ borderColor: "var(--border)" }}
@@ -184,6 +385,7 @@ export function FacturaDetalle({ facturaId, onClose }) {
           ))}
         </div>
 
+        {/* Acciones */}
         <div className="flex gap-3 mt-5">
           <button onClick={onClose} className="btn-secondary flex-1">
             Cerrar

@@ -3,12 +3,10 @@ import { useNavigate } from "react-router-dom";
 import {
   Search,
   ArrowLeft,
-  FilePlus2,
   UserRound,
   ShoppingCart,
   Trash2,
   X,
-  CalendarDays,
   CreditCard,
   Receipt,
   Package,
@@ -16,6 +14,8 @@ import {
   UserRoundPlus,
   Wallet,
   FileText,
+  AlertTriangle,
+  ExternalLink,
 } from "lucide-react";
 import { useForm, useFieldArray, Controller } from "react-hook-form";
 import toast from "react-hot-toast";
@@ -37,15 +37,20 @@ import {
   TIPO_COMPROBANTE,
   METODO_PAGO_API,
   METODOS_PAGO,
+  CODIGOS_MODIFICACION,
 } from "../constants/facturacion";
 
 const DEFAULTS = {
   tipoFactura: 0,
   tipoPago: "Efectivo",
-  tipoComprobante: "B02",
+  tipoComprobante: "E32",
   fechaVencimiento: "",
   detalles: [],
   nombreCliente: "",
+  ncfModificado: "",
+  fechaNcfModificado: "",
+  codigoModificacion: "",
+  razonModificacion: "",
 };
 
 const addDays = (days) => {
@@ -107,17 +112,37 @@ export function NuevaFacturaPage() {
   const [esClienteGenerico, setEsClienteGenerico] = useState(false);
   const [facturaCreada, setFacturaCreada] = useState(null);
   const [abriendoCobro, setAbriendoCobro] = useState(false);
+  const [resultadoDgii, setResultadoDgii] = useState(null);
 
   const createMutation = useCreateFactura((res) => {
-    toast.success("Factura creada correctamente");
+    const infoDgii = {
+      comprobante: res?.comprobante,
+      estadoComprobante: res?.estadoComprobante,
+      urlDgii: res?.urlDgii,
+    };
 
-    // Si es crédito no hay cobro inmediato
+    if (infoDgii.comprobante || infoDgii.estadoComprobante) {
+      setResultadoDgii(infoDgii);
+
+      const estado = infoDgii.estadoComprobante || "Pendiente";
+      const ncf = infoDgii.comprobante || "";
+
+      if (estado?.toUpperCase().includes("ACEPT")) {
+        toast.success(`e-CF ${ncf} aceptado por DGII`);
+      } else if (estado?.toUpperCase().includes("RECHAZ")) {
+        toast.error(`e-CF ${ncf} rechazado por DGII`);
+      } else {
+        toast(`e-CF ${ncf} enviado a DGII (${estado})`, { icon: "📡" });
+      }
+    } else {
+      toast.success("Factura creada correctamente");
+    }
+
     if (res?.tipo) {
       navigate("/facturas");
       return;
     }
 
-    // Cargar la factura completa y abrir el modal de cobro
     const facturaId = res?.facturaId ?? res?.id;
     if (facturaId) {
       setAbriendoCobro(true);
@@ -154,13 +179,15 @@ export function NuevaFacturaPage() {
   const esCredito = Number(watch("tipoFactura")) === 1;
   const nombreCliente = watch("nombreCliente");
   const detalles = watch("detalles") || [];
-  const tipoComprobanteActual = watch("tipoComprobante") || "B02";
+  const tipoComprobanteActual = watch("tipoComprobante") || "E32";
 
   const comprobanteActual = TIPO_COMPROBANTE.find(
     (tipo) => tipo.codigo === tipoComprobanteActual,
   );
 
   const requiereRNC = comprobanteActual?.requiereRNC ?? false;
+  const requiereNcfModificado =
+    comprobanteActual?.requiereNcfModificado ?? false;
 
   const limpiarFormulario = () => {
     replace([]);
@@ -170,6 +197,7 @@ export function NuevaFacturaPage() {
     setClienteSel(null);
     setConfirmCancel(false);
     setEsClienteGenerico(false);
+    setResultadoDgii(null);
   };
 
   const hayDatos =
@@ -272,6 +300,25 @@ export function NuevaFacturaPage() {
       return;
     }
 
+    if (requiereNcfModificado) {
+      if (!data.ncfModificado?.trim()) {
+        toast.error("La Nota de Crédito requiere el NCF/e-NCF modificado");
+        return;
+      }
+      if (!data.fechaNcfModificado) {
+        toast.error("La Nota de Crédito requiere la fecha del NCF modificado");
+        return;
+      }
+      if (!data.codigoModificacion) {
+        toast.error("La Nota de Crédito requiere el código de modificación");
+        return;
+      }
+      if (!data.razonModificacion?.trim()) {
+        toast.error("La Nota de Crédito requiere la razón de modificación");
+        return;
+      }
+    }
+
     for (const d of data.detalles || []) {
       const l = calcLinea(d);
 
@@ -319,6 +366,15 @@ export function NuevaFacturaPage() {
         ? data.fechaVencimiento || localDate(addDays(diasCredito))
         : null,
       detalles: detallesPayload,
+
+      ...(requiereNcfModificado
+        ? {
+            ncfModificado: data.ncfModificado.trim(),
+            fechaNcfModificado: data.fechaNcfModificado,
+            codigoModificacion: data.codigoModificacion,
+            razonModificacion: data.razonModificacion.trim(),
+          }
+        : {}),
     };
 
     if (import.meta.env.DEV) {
@@ -343,7 +399,8 @@ export function NuevaFacturaPage() {
         : "Crear factura";
 
   return (
-    <div className="w-full max-w-[1600px] mx-auto px-3 sm:px-5 lg:px-7 py-5 pb-28">
+    // El padding inferior (pb-28) asegura que el contenido no quede oculto por la barra fija
+    <div className="w-full max-w-[1600px] mx-auto px-3 sm:px-5 lg:px-7 py-5 pb-28 xl:pb-8">
       {/* HEADER */}
       <header className="flex flex-wrap items-center justify-between gap-4 mb-7">
         <div className="flex items-center gap-3">
@@ -359,12 +416,9 @@ export function NuevaFacturaPage() {
           <div>
             <div className="flex items-center gap-2">
               <h1 className="page-title">Nueva factura</h1>
-              <span className="hidden sm:inline-flex text-[10px] font-semibold px-2 py-1 rounded-md bg-green-500/10 text-[#15803d]">
-                NUEVA
-              </span>
             </div>
             <p className="text-xs sm:text-sm text-[var(--text-muted)] mt-1">
-              Registra una venta y genera un comprobante fiscal.
+              Registra una venta y genera un comprobante fiscal electrónico.
             </p>
           </div>
         </div>
@@ -375,10 +429,50 @@ export function NuevaFacturaPage() {
         </div>
       </header>
 
+      {resultadoDgii && (
+        <div className="mb-5 rounded-2xl border border-green-500/30 bg-green-500/5 p-4">
+          <div className="flex items-start gap-3">
+            <div className="p-2 rounded-xl bg-green-500/10 text-green-500 shrink-0">
+              <CheckCircle2 size={20} />
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-bold text-[var(--text-primary)]">
+                Comprobante electrónico emitido
+              </p>
+              <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--text-secondary)]">
+                <span>
+                  <strong className="text-[var(--text-primary)]">e-NCF:</strong>{" "}
+                  <span className="font-mono">
+                    {resultadoDgii.comprobante || "—"}
+                  </span>
+                </span>
+                <span>
+                  <strong className="text-[var(--text-primary)]">
+                    Estado DGII:
+                  </strong>{" "}
+                  {resultadoDgii.estadoComprobante || "—"}
+                </span>
+                {resultadoDgii.urlDgii && (
+                  <a
+                    href={resultadoDgii.urlDgii}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-blue-600 hover:underline"
+                  >
+                    <ExternalLink size={12} />
+                    Verificar en DGII
+                  </a>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       <form onSubmit={handleSubmit(submit)}>
-        <div className="grid grid-cols-1 gap-5">
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
           {/* COLUMNA PRINCIPAL */}
-          <div className="space-y-5 min-w-0">
+          <div className="xl:col-span-8 space-y-5 min-w-0">
             {/* CONFIGURACIÓN */}
             <Card className="p-4 sm:p-5">
               <SectionTitle
@@ -403,7 +497,7 @@ export function NuevaFacturaPage() {
                 </div>
 
                 <div>
-                  <label className="label">Comprobante (NCF)</label>
+                  <label className="label">Comprobante (e-CF)</label>
                   <select
                     className={inputClass}
                     {...register("tipoComprobante")}
@@ -451,7 +545,84 @@ export function NuevaFacturaPage() {
                   </p>
                 </div>
               )}
+
+              {requiereNcfModificado && (
+                <div className="mt-4 flex items-start gap-2 p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-red-600">
+                  <AlertTriangle size={17} className="mt-0.5 shrink-0" />
+                  <p className="text-xs">
+                    Nota de Crédito (E34): completa los datos del comprobante
+                    original que se está modificando.
+                  </p>
+                </div>
+              )}
             </Card>
+
+            {/* DATOS NOTA DE CRÉDITO */}
+            {requiereNcfModificado && (
+              <Card className="p-4 sm:p-5 border-red-500/30">
+                <SectionTitle
+                  icon={AlertTriangle}
+                  title="Comprobante modificado (Nota de Crédito)"
+                  description="Datos del comprobante original que se anula o corrige."
+                />
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="label">
+                      NCF/e-NCF modificado{" "}
+                      <span className="text-red-500">*</span>
+                    </label>
+                    <input
+                      className={inputClass}
+                      placeholder="Ej: E310000000001"
+                      {...register("ncfModificado")}
+                    />
+                  </div>
+
+                  <div>
+                    <label className="label">
+                      Fecha NCF modificado{" "}
+                      <span className="text-red-500">*</span>
+                    </label>
+                    <input
+                      type="date"
+                      className={inputClass}
+                      {...register("fechaNcfModificado")}
+                    />
+                  </div>
+
+                  <div>
+                    <label className="label">
+                      Código de modificación{" "}
+                      <span className="text-red-500">*</span>
+                    </label>
+                    <select
+                      className={inputClass}
+                      {...register("codigoModificacion")}
+                    >
+                      <option value="">Seleccione...</option>
+                      {CODIGOS_MODIFICACION.map((c) => (
+                        <option key={c.value} value={c.value}>
+                          {c.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="label">
+                      Razón de modificación{" "}
+                      <span className="text-red-500">*</span>
+                    </label>
+                    <input
+                      className={inputClass}
+                      placeholder="Motivo de la nota de crédito..."
+                      {...register("razonModificacion")}
+                    />
+                  </div>
+                </div>
+              </Card>
+            )}
 
             {/* CLIENTE */}
             <Card className="p-4 sm:p-5">
@@ -798,41 +969,43 @@ export function NuevaFacturaPage() {
                             </button>
                           </div>
 
-                          <div>
-                            <label className="label">Cantidad</label>
-                            <Controller
-                              control={formControl}
-                              name={`detalles.${i}.cantidad`}
-                              render={({ field }) => (
-                                <NumInput
-                                  className={inputClass}
-                                  value={field.value ?? ""}
-                                  onChange={(e) =>
-                                    field.onChange(e.target.value)
-                                  }
-                                  onBlur={field.onBlur}
-                                  ref={field.ref}
-                                />
-                              )}
-                            />
-                          </div>
-                          <div>
-                            <label className="label">Descuento</label>
-                            <Controller
-                              control={formControl}
-                              name={`detalles.${i}.descuento`}
-                              render={({ field }) => (
-                                <NumInput
-                                  className={inputClass}
-                                  value={field.value ?? ""}
-                                  onChange={(e) =>
-                                    field.onChange(e.target.value)
-                                  }
-                                  onBlur={field.onBlur}
-                                  ref={field.ref}
-                                />
-                              )}
-                            />
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <label className="label">Cantidad</label>
+                              <Controller
+                                control={formControl}
+                                name={`detalles.${i}.cantidad`}
+                                render={({ field }) => (
+                                  <NumInput
+                                    className={inputClass}
+                                    value={field.value ?? ""}
+                                    onChange={(e) =>
+                                      field.onChange(e.target.value)
+                                    }
+                                    onBlur={field.onBlur}
+                                    ref={field.ref}
+                                  />
+                                )}
+                              />
+                            </div>
+                            <div>
+                              <label className="label">Descuento</label>
+                              <Controller
+                                control={formControl}
+                                name={`detalles.${i}.descuento`}
+                                render={({ field }) => (
+                                  <NumInput
+                                    className={inputClass}
+                                    value={field.value ?? ""}
+                                    onChange={(e) =>
+                                      field.onChange(e.target.value)
+                                    }
+                                    onBlur={field.onBlur}
+                                    ref={field.ref}
+                                  />
+                                )}
+                              />
+                            </div>
                           </div>
 
                           <div className="flex justify-between items-center mt-3 pt-3 border-t border-[var(--border)]">
@@ -864,8 +1037,8 @@ export function NuevaFacturaPage() {
             </Card>
           </div>
 
-          {/* RESUMEN E INFORMACIÓN DE VENTA (UNO DEBAJO DEL OTRO) */}
-          <aside className="space-y-5">
+          {/* RESUMEN E INFORMACIÓN DE VENTA (STICKY EN DESKTOP) */}
+          <aside className="xl:col-span-4 space-y-5 xl:sticky xl:top-6">
             <Card className="p-5">
               <SectionTitle
                 icon={Wallet}
@@ -925,20 +1098,12 @@ export function NuevaFacturaPage() {
               </div>
             </Card>
 
-            {/* Botones de acción: visibles solo en desktop */}
-            <div className="hidden xl:flex flex-wrap gap-3 justify-end">
-              <button
-                type="button"
-                onClick={handleBack}
-                className="btn-secondary flex items-center justify-center gap-2 py-3 px-6 rounded-xl"
-              >
-                Cancelar
-              </button>
-
+            {/* Botones de acción en Desktop */}
+            <div className="hidden xl:flex flex-col gap-3">
               <button
                 type="submit"
                 disabled={submitDisabled}
-                className="btn-primary flex items-center justify-center gap-2 py-3.5 px-8 rounded-xl shadow-lg shadow-green-500/15 disabled:opacity-50 disabled:cursor-not-allowed"
+                className="btn-primary w-full flex items-center justify-center gap-2 py-3.5 px-8 rounded-xl shadow-lg shadow-green-500/15 disabled:opacity-50 disabled:cursor-not-allowed"
                 style={{
                   background:
                     "linear-gradient(135deg, #16a34a 0%, #15803d 100%)",
@@ -946,41 +1111,59 @@ export function NuevaFacturaPage() {
               >
                 {submitLabel}
               </button>
+
+              <button
+                type="button"
+                onClick={handleBack}
+                className="btn-secondary w-full flex items-center justify-center gap-2 py-3 rounded-xl"
+              >
+                Cancelar
+              </button>
             </div>
           </aside>
         </div>
-
-        {/* ACCIONES MÓVILES Y TABLET */}
-        <div className="xl:hidden fixed bottom-0 left-0 right-0 z-30 px-3 sm:px-6 py-3 border-t border-[var(--border)] bg-[var(--bg-card)]/95 backdrop-blur-md">
-          <div className="max-w-[1600px] mx-auto flex items-center gap-3">
-            <div className="hidden sm:block min-w-0 mr-auto">
-              <p className="text-xs text-[var(--text-muted)]">Total</p>
-              <p className="text-lg font-bold text-green-500 tabular-nums">
-                {fmt(total)}
-              </p>
-            </div>
-
-            <button
-              type="button"
-              onClick={handleBack}
-              className="btn-secondary flex-1 sm:flex-none"
-            >
-              Cancelar
-            </button>
-
-            <button
-              type="submit"
-              disabled={submitDisabled}
-              className="btn-primary flex-1 sm:flex-none flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-              style={{
-                background: "linear-gradient(135deg, #16a34a 0%, #15803d 100%)",
-              }}
-            >
-              {submitLabel}
-            </button>
-          </div>
-        </div>
       </form>
+
+      {/* ========================================================= */}
+      {/* BARRA DE ACCIONES INFERIOR (FIJA Y RESPETANDO EL SIDEBAR) */}
+      {/* ========================================================= */}
+      {/* 
+        Usamos fixed, bottom-0, right-0.
+        Para que no tape el sidebar, usamos un margen izquierdo en pantallas grandes.
+        Reemplaza 'md:left-[280px]' con el ancho exacto de tu menú lateral. 
+        Si tu sidebar tiene una clase CSS como 'w-64', usa 'md:left-64'.
+      */}
+      <div className="xl:hidden fixed bottom-0 right-0 left-0 md:left-[280px] z-40 bg-[var(--bg-card)] border-t border-[var(--border)] shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.05)]">
+        <div className="max-w-[1600px] mx-auto px-4 py-3 sm:px-6 flex items-center gap-3">
+          <div className="min-w-0 mr-auto">
+            <p className="text-[10px] uppercase tracking-wider font-semibold text-[var(--text-muted)]">
+              Total a pagar
+            </p>
+            <p className="text-xl font-extrabold text-green-500 tabular-nums">
+              {fmt(total)}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleBack}
+            className="btn-secondary px-4 py-2 sm:px-6 sm:py-2.5 rounded-lg text-sm font-medium"
+          >
+            Cancelar
+          </button>
+
+          <button
+            type="submit"
+            disabled={submitDisabled}
+            className="btn-primary px-4 py-2 sm:px-8 sm:py-2.5 rounded-lg text-sm font-medium flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+            style={{
+              background: "linear-gradient(135deg, #16a34a 0%, #15803d 100%)",
+            }}
+          >
+            {submitLabel}
+          </button>
+        </div>
+      </div>
 
       {/* CONFIRMAR DESCARTE */}
       {confirmCancel && (

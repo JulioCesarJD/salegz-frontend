@@ -1,15 +1,9 @@
 // UBICACIÓN: src/store/authStore.js
 import { create } from 'zustand'
 import api from '../lib/api'
-import { getErrorMessage } from '../lib/apiErrors'
-import {
-  getStoredUser,
-  saveSession,
-  clearSession,
-  SESSION_EXPIRED_EVENT,
-  PERMISSIONS_CHANGED_EVENT,
-} from '../lib/tokenStorage'
+import { getStoredUser, getStoredToken, saveSession, clearSession, SESSION_EXPIRED_EVENT, PERMISSIONS_CHANGED_EVENT } from '../lib/tokenStorage'
 import { usePermisosStore } from './permisosStore'
+import { getRefreshToken } from '../lib/tokenStorage'
 
 export const useAuthStore = create((set) => ({
   user: null,
@@ -18,9 +12,26 @@ export const useAuthStore = create((set) => ({
   loading: false,
   ready: false,
 
-  // No se restaura sesión con refresh token.
-  // Al iniciar o recargar la aplicación, debe iniciar sesión.
+  // Restaura la sesión al arrancar. Ahora persiste el token y el usuario
+  // en localStorage, así el F5 no cierra la sesión.
   restoreSession: () => {
+    const token = getStoredToken()
+    const user = getStoredUser()
+
+    if (token && user) {
+      saveSession({ accessToken: token, usuario: user })
+      usePermisosStore.getState().cargarPermisos(user)
+
+      set({
+        user,
+        token,
+        isAuthenticated: true,
+        loading: false,
+        ready: true,
+      })
+      return
+    }
+
     clearSession()
     usePermisosStore.getState().reset()
 
@@ -64,25 +75,49 @@ export const useAuthStore = create((set) => ({
     }
   },
 
+  // logout: async () => {
+  //   try {
+  //     await api.post('/api/auth/logout')
+  //   } catch {
+  //     // El cierre local funciona aunque el servidor no responda.
+  //   }
+
+  //   clearSession()
+  //   usePermisosStore.getState().reset()
+
+  //   set({
+  //     user: null,
+  //     token: null,
+  //     isAuthenticated: false,
+  //     loading: false,
+  //     ready: true,
+  //   })
+  // },
+
   logout: async () => {
-    try {
-      await api.post('/api/auth/logout')
-    } catch {
-      // El cierre local funciona aunque el servidor no responda.
+  const refreshToken = getRefreshToken()
+
+  try {
+    if (refreshToken) {
+      await api.post('/api/auth/logout', {
+        refreshToken,
+      })
     }
+  } catch {
+    // El cierre local funciona aunque el servidor no responda.
+  }
 
-    clearSession()
-    usePermisosStore.getState().reset()
+  clearSession()
+  usePermisosStore.getState().reset()
 
-    set({
-      user: null,
-      token: null,
-      isAuthenticated: false,
-      loading: false,
-      ready: true,
-    })
-  },
-
+  set({
+    user: null,
+    token: null,
+    isAuthenticated: false,
+    loading: false,
+    ready: true,
+  })
+},
   setSession: (session) => {
     if (!session) return
 

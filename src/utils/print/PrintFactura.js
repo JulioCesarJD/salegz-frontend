@@ -1,301 +1,1069 @@
-// ── utils/print/printFactura.js ──────────────────────────────────
-// Maneja la impresión de facturas en dos formatos:
-//   • Ticket 80mm  → tamanoFactura === 0
-//   • PDF carta    → tamanoFactura === 1
 
-import { fmt, fmtFecha, loadLogo, abrirVentanaImpresion } from './shared'
+import QRCode from "qrcode";
 
-// ────────────────────────────────────────────────────────────────
-// TICKET 80mm
-// ────────────────────────────────────────────────────────────────
-function buildTicketHTML(factura, empresa, logoBase64) {
-  const detalles = (factura.detalles || []).map(d => {
-    const precio = d.subTotal / d.cantidad
-    return `
-      <tr>
-        <td colspan="2" style="padding:2px 0;font-size:11px;font-weight:500;">${d.producto}</td>
-      </tr>
-      <tr>
-        <td style="font-size:10px;padding:0 0 4px 0;color:#555;">${d.cantidad} x ${fmt(precio)}</td>
-        <td style="text-align:right;font-size:11px;padding:0 0 4px 0;font-weight:600;">${fmt(d.subTotal)}</td>
-      </tr>`
-  }).join('')
+// ============================================================
+// HELPERS
+// ============================================================
 
-  return `<!DOCTYPE html>
-<html>
-<head>
-  <meta charset="UTF-8"/>
-  <style>
-    * { margin:0; padding:0; box-sizing:border-box; }
-    body {
-      font-family: 'Courier New', monospace;
-      width: 80mm;
-      font-size: 12px;
-      background: white;
-      padding: 6px 4px;
-    }
-    .center   { text-align: center; }
-    .bold     { font-weight: bold; }
-    .line-light { border-top: 1px dashed #aaa; margin: 5px 0; }
-    .line-bold  { border-top: 2px solid #222;  margin: 6px 0; }
-    table { width: 100%; border-collapse: collapse; }
-    .total-row td { font-weight: bold; font-size: 14px; padding-top: 6px; }
-    .info-row { margin-bottom: 4px; font-size: 11px; }
-    .logo-img { max-height:40px; max-width:70mm; display:block; margin:0 auto 5px; }
-  </style>
-</head>
-<body>
-  <div class="center">
-    ${logoBase64
-      ? `<img src="${logoBase64}" alt="Logo" class="logo-img">`
-      : `<div style="font-size:14px;font-weight:bold;">${empresa?.nombre || 'Mi Empresa'}</div>`
-    }
-  </div>
+const escapeHtml = (value) =>
+  String(value ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#039;");
 
-  ${empresa?.rnc ? `<div class="center" style="font-size:9px;">RNC: ${empresa.rnc}</div>` : ''}
-  ${empresa?.direccion ? `<div class="center" style="font-size:9px;">${empresa.direccion}</div>` : ''}
-  ${empresa?.telefono ? `<div class="center" style="font-size:9px;">Tel: ${empresa.telefono}</div>` : ''}
+const firstValue = (...values) =>
+  values.find((value) => value !== undefined && value !== null && value !== "");
 
-  <div class="line-light"></div>
+const money = (value) =>
+  new Intl.NumberFormat("es-DO", {
+    style: "currency",
+    currency: "DOP",
+    minimumFractionDigits: 2,
+  }).format(Number(value) || 0);
 
-  <div style="font-size:10px;">
-    <div class="info-row"><span class="bold">FACTURA #:</span> ${factura.facturaId}</div>
-    <div class="info-row"><span class="bold">FECHA:</span>    ${fmtFecha(factura.fecha)}</div>
-    <${factura.rncCliente ? `<div class="info-row"><span class="bold">RNC/CÉDULA:</span> ${factura.rncCliente}</div>` : ''}
-    <div class="info-row"><span class="bold">CAJERO:</span>   ${factura.usuario}</div>
-    <div class="info-row"><span class="bold">PAGO:</span>     ${factura.tipoPago}</div>
-    ${factura.numOrden ? `<div class="info-row"><span class="bold">ORDEN #:</span> ${factura.numOrden}</div>` : ''}
-  </div>
+const formatDate = (value) => {
+  if (!value) return "—";
 
-  <div class="line-light"></div>
+  const date = new Date(value);
 
-  <table>
-    <tr>
-      <th style="text-align:left;font-size:10px;">PRODUCTO</th>
-      <th style="text-align:right;font-size:10px;">TOTAL</th>
-    </tr>
-    <tr><td colspan="2"><div class="line-light" style="margin:2px 0;"></div></td></tr>
-    ${detalles}
-    <tr><td colspan="2"><div class="line-light"></div></td></tr>
+  if (Number.isNaN(date.getTime())) return escapeHtml(value);
 
-    ${factura.exento > 0
-      ? `<tr><td style="font-size:10px;">Exento</td><td style="text-align:right;">${fmt(factura.exento)}</td></tr>` : ''}
-    ${factura.gravado > 0
-      ? `<tr><td style="font-size:10px;">Gravado</td><td style="text-align:right;">${fmt(factura.gravado)}</td></tr>` : ''}
-    ${factura.itbs > 0
-      ? `<tr><td style="font-size:10px;">ITBS (18%)</td><td style="text-align:right;">${fmt(factura.itbs)}</td></tr>` : ''}
+  return date.toLocaleDateString("es-DO", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  });
+};
 
-    <tr class="total-row">
-      <td>TOTAL</td>
-      <td style="text-align:right;">${fmt(factura.total)}</td>
-    </tr>
-    <tr>
-      <td style="font-size:10px;">Pagado</td>
-      <td style="text-align:right;font-size:11px;">${fmt(factura.pagado)}</td>
-    </tr>
-    ${(factura.total - factura.pagado) > 0
-      ? `<tr>
-           <td style="font-size:10px;">Pendiente</td>
-           <td style="text-align:right;color:#c00;">${fmt(factura.total - factura.pagado)}</td>
-         </tr>`
-      : `<tr>
-           <td style="font-size:10px;">Cambio</td>
-           <td style="text-align:right;">${fmt(factura.pagado - factura.total)}</td>
-         </tr>`
-    }
-  </table>
+const formatDateTime = (value) => {
+  if (!value) return "—";
 
-  <div class="line-bold"></div>
-  <div class="center" style="font-size:10px;color:#2c7a2c;">¡Gracias por su compra!</div>
-  ${empresa?.whatsapp ? `<div class="center" style="font-size:9px;">WhatsApp: ${empresa.whatsapp}</div>` : ''}
-  <div style="height:15px;"></div>
-</body>
-</html>`
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) return escapeHtml(value);
+
+  return date.toLocaleString("es-DO", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+};
+
+function obtenerDatosECF(factura) {
+  return {
+    comprobante: firstValue(
+      factura?.comprobante,
+      factura?.eNcf,
+      factura?.ncf
+    ),
+
+    estado: firstValue(
+      factura?.estadoComprobante,
+      factura?.estadoDgii
+    ),
+
+    codigoSeguridad: firstValue(
+      factura?.codigoSeguridad,
+      factura?.codigoSeguridadDgii
+    ),
+
+    fechaFirma: firstValue(
+      factura?.fechaFirma,
+      factura?.fechaFirmaDgii
+    ),
+
+    urlDgii: firstValue(
+      factura?.urlDgii,
+      factura?.url
+    ),
+  };
 }
 
-// ────────────────────────────────────────────────────────────────
-// PDF CARTA — diseño moderno
-// ────────────────────────────────────────────────────────────────
-function buildPDFHTML(factura, empresa, logoBase64) {
-  const detalles = (factura.detalles || []).map((d, i) => {
-    const precioUnitario = d.subTotal / d.cantidad
-    return `
-      <tr style="background:${i % 2 === 0 ? '#ffffff' : '#fafafc'};border-bottom:1px solid #edf2f7;">
-        <td style="padding:12px 8px 12px 0;font-size:13px;color:#1e293b;">${d.producto}</td>
-        <td style="padding:12px 8px;text-align:center;font-size:13px;color:#334155;">${d.cantidad}</td>
-        <td style="padding:12px 8px;text-align:right;font-size:13px;color:#334155;">${fmt(precioUnitario)}</td>
-        <td style="padding:12px 8px;text-align:right;font-size:13px;color:#475569;">${fmt(d.itbs || 0)}</td>
-        <td style="padding:12px 8px;text-align:right;font-size:14px;font-weight:600;color:#0f172a;">${fmt(d.subTotal)}</td>
-      </tr>`
-  }).join('')
+function tieneDatosECF(ecf) {
+  return Boolean(
+    ecf.comprobante ||
+    ecf.urlDgii ||
+    ecf.codigoSeguridad ||
+    ecf.fechaFirma
+  );
+}
 
-  const ESTADOS = ['Cancelada', 'Activa', 'Saldada', 'Cuenta abierta']
-  const ESTADO_COLORES = ['#dc2626', '#2563eb', '#10b981', '#f59e0b']
-  const estadoLabel = ESTADOS[factura.estado] || ''
-  const estadoColor = ESTADO_COLORES[factura.estado] || '#64748b'
+async function generarQRFactura(urlDgii) {
+  if (!urlDgii) return "";
 
-  return `<!DOCTYPE html>
-<html>
-<head>
-  <meta charset="UTF-8"/>
-  <style>
-    * { margin:0; padding:0; box-sizing:border-box; }
-    body {
-      font-family: 'Inter','Segoe UI',system-ui,sans-serif;
-      background: #f1f5f9;
-      padding: 40px 32px;
-      display: flex;
-      justify-content: center;
-    }
-    .container {
-      max-width: 880px; width: 100%; background: white;
-      border-radius: 28px;
-      box-shadow: 0 20px 35px -12px rgba(0,0,0,0.12);
-      overflow: hidden;
-    }
-    .pad { padding: 2rem; }
-    .header {
-      display:flex; justify-content:space-between; align-items:flex-start;
-      flex-wrap:wrap; margin-bottom:1.8rem;
-      border-bottom:2px solid #eef2ff; padding-bottom:1.2rem;
-    }
-    .company { max-width:60%; }
-    .logo-img { max-height:60px; max-width:220px; margin-bottom:8px; object-fit:contain; }
-    .fallback-name {
-      font-size:1.7rem; font-weight:800;
-      background:linear-gradient(135deg,#0f2b3d 0%,#1e4a6e 100%);
-      -webkit-background-clip:text; background-clip:text; color:transparent;
-    }
-    .company-details { font-size:.75rem; color:#475569; margin-top:6px; line-height:1.4; }
-    .right { text-align:right; }
-    .factura-num { font-size:1.9rem; font-weight:800; color:#0f172a; line-height:1.2; }
-    .badge {
-      display:inline-block; color:#fff;
-      font-size:.7rem; font-weight:600; padding:4px 12px;
-      border-radius:40px; margin-top:8px;
-      background:${estadoColor};
-    }
-    .fecha { font-size:.75rem; color:#64748b; margin-top:10px; }
-    .info-grid { display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-bottom:28px; }
-    .info-card { background:#f8fafc; border-radius:20px; padding:12px 18px; border:1px solid #eef2ff; }
-    .info-label { font-size:.65rem; text-transform:uppercase; font-weight:700; color:#5b6e8c; letter-spacing:.5px; margin-bottom:6px; }
-    .info-value { font-size:.9rem; font-weight:600; color:#0f172a; }
-    table.items { width:100%; border-collapse:collapse; margin:20px 0 24px; }
-    table.items thead tr { background:#f1f5f9; }
-    table.items th { text-align:left; padding:12px 8px 12px 0; font-size:.7rem; font-weight:700; text-transform:uppercase; color:#334155; }
-    table.items th:not(:first-child) { text-align:right; }
-    .totals-wrap { display:flex; justify-content:flex-end; margin-top:8px; }
-    .totals-box { width:280px; background:#fefefe; border-radius:20px; padding:16px 20px; border:1px solid #e2e8f0; }
-    .t-row { display:flex; justify-content:space-between; font-size:.85rem; padding:6px 0; color:#1e293b; }
-    .t-row.grand { border-top:2px solid #cbd5e1; margin-top:8px; padding-top:12px; font-weight:800; font-size:1.1rem; }
-    .footer { margin-top:32px; border-top:1px solid #eef2ff; padding-top:20px; text-align:center; font-size:.7rem; color:#94a3b8; }
-    @media print {
-      body { background:white; padding:0; }
-      .container { box-shadow:none; border-radius:0; }
-      .badge { print-color-adjust:exact; -webkit-print-color-adjust:exact; }
-    }
-  </style>
-</head>
-<body>
-<div class="container"><div class="pad">
+  try {
+    return await QRCode.toDataURL(urlDgii, {
+      width: 240,
+      margin: 1,
+      errorCorrectionLevel: "M",
+    });
+  } catch (error) {
+    console.error("Error generando QR del e-CF:", error);
+    return "";
+  }
+}
 
-  <div class="header">
-    <div class="company">
-      ${logoBase64
-      ? `<img src="${logoBase64}" alt="Logo" class="logo-img">`
-      : `<div class="fallback-name">${empresa?.nombre || 'Mi Empresa'}</div>`
+async function loadLogo(empresa) {
+  const logo = firstValue(
+    empresa?.logo,
+    empresa?.logoUrl,
+    empresa?.imagen,
+    empresa?.imagenUrl
+  );
+
+  if (!logo) return "";
+
+  if (String(logo).startsWith("data:image/")) {
+    return logo;
+  }
+
+  if (String(logo).startsWith("http")) {
+    try {
+      const response = await fetch(logo);
+      if (!response.ok) return "";
+
+      const blob = await response.blob();
+
+      return await new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => resolve("");
+        reader.readAsDataURL(blob);
+      });
+    } catch (error) {
+      console.warn("No se pudo cargar el logo:", error);
+      return "";
     }
-      <div class="company-details">
-        ${empresa?.rnc ? `RNC: ${empresa.rnc}<br>` : ''}
-        ${empresa?.direccion ? `${empresa.direccion}<br>` : ''}
-        ${empresa?.telefono ? `Tel: ${empresa.telefono}` : ''}
+  }
+
+  return "";
+}
+
+function obtenerNombreEmpresa(empresa) {
+  return firstValue(
+    empresa?.nombre,
+    empresa?.nombreEmpresa,
+    empresa?.razonSocial,
+    empresa?.empresa,
+    "Empresa"
+  );
+}
+
+function obtenerRncEmpresa(empresa) {
+  return firstValue(
+    empresa?.rnc,
+    empresa?.Rnc,
+    empresa?.cedula,
+    ""
+  );
+}
+
+function obtenerDireccionEmpresa(empresa) {
+  return firstValue(
+    empresa?.direccion,
+    empresa?.direccionEmpresa,
+    empresa?.ubicacion,
+    ""
+  );
+}
+
+function obtenerTelefonoEmpresa(empresa) {
+  return firstValue(
+    empresa?.telefono,
+    empresa?.telefonoEmpresa,
+    ""
+  );
+}
+
+function obtenerCliente(factura) {
+  return firstValue(
+    factura?.nombreCliente,
+    factura?.cliente?.nombre,
+    "Consumidor final"
+  );
+}
+
+function obtenerDetalles(factura) {
+  return Array.isArray(factura?.detalles)
+    ? factura.detalles
+    : [];
+}
+
+function obtenerDescripcionDetalle(detalle) {
+  return firstValue(
+    detalle?.productoDescripcion,
+    detalle?.descripcion,
+    detalle?.producto?.descripcion,
+    `Producto #${detalle?.productoId ?? ""}`
+  );
+}
+
+function obtenerTipoComprobante(factura) {
+  const tipos = {
+    1: "Factura de Crédito Fiscal",
+    2: "Factura de Consumo",
+    3: "Nota de Débito",
+    4: "Nota de Crédito",
+    5: "Comprobante Gubernamental",
+  };
+
+  return tipos[Number(factura?.tipoComprobante)] ||
+    "Comprobante de venta";
+}
+
+function obtenerMetodoPago(factura) {
+  const metodos = {
+    1: "Efectivo",
+    2: "Tarjeta",
+    3: "Cheque",
+    4: "Transferencia",
+    5: "Nota de Crédito",
+  };
+
+  return metodos[Number(factura?.metodoPago)] || "No especificado";
+}
+
+// ============================================================
+// BLOQUE DE FACTURACIÓN ELECTRÓNICA
+// ============================================================
+
+function buildECFHTML(ecf, qrDataUrl, esTicket = false) {
+  if (!tieneDatosECF(ecf)) return "";
+
+  const qr = qrDataUrl
+    ? `
+      <div class="ecf-qr">
+        <img src="${qrDataUrl}" alt="Código QR de verificación DGII" />
+        <span>Escanee para verificar el comprobante</span>
       </div>
-    </div>
-    <div class="right">
-      <div class="factura-num">Factura #${factura.facturaId}</div>
-      <div><span class="badge">${estadoLabel}</span></div>
-      <div class="fecha">${fmtFecha(factura.fecha)}</div>
-    </div>
-  </div>
+    `
+    : "";
 
-  <div class="info-grid">
-    <div class="info-card">
-  <div class="info-label">Cliente</div>
-  <div class="info-value">
-    ${factura.nombreCliente}
-    ${factura.rncCliente ? `<div style="font-size:12px;color:#64748b;margin-top:4px;">RNC/Cédula: ${factura.rncCliente}</div>` : ''}
-  </div>
-</div>
-    <div class="info-card">
-      <div class="info-label">Cajero / Vendedor</div>
-      <div class="info-value">${factura.usuario}</div>
-    </div>
-    <div class="info-card">
-      <div class="info-label">Tipo de pago</div>
-      <div class="info-value">${factura.tipoPago}</div>
-    </div>
-    <div class="info-card">
-      <div class="info-label">Orden #</div>
-      <div class="info-value">${factura.numOrden || '—'}</div>
-    </div>
-  </div>
+  const enlace = ecf.urlDgii
+    ? `
+      <div class="ecf-link">
+        <a href="${escapeHtml(ecf.urlDgii)}" target="_blank">
+          Verificar comprobante electrónico
+        </a>
+      </div>
+    `
+    : "";
 
-  <table class="items">
-    <thead>
-      <tr>
-        <th>Producto</th>
-        <th style="text-align:center;">Cant.</th>
-        <th style="text-align:right;">Precio</th>
-        <th style="text-align:right;">ITBS</th>
-        <th style="text-align:right;">Subtotal</th>
-      </tr>
-    </thead>
-    <tbody>${detalles}</tbody>
-  </table>
+  return `
+    <section class="ecf-section ${esTicket ? "ticket-ecf" : ""}">
+      <div class="ecf-heading">
+        FACTURACIÓN ELECTRÓNICA
+      </div>
 
-  <div class="totals-wrap">
-    <div class="totals-box">
-      ${factura.exento > 0 ? `<div class="t-row"><span>Exento</span><span>${fmt(factura.exento)}</span></div>` : ''}
-      ${factura.gravado > 0 ? `<div class="t-row"><span>Gravado</span><span>${fmt(factura.gravado)}</span></div>` : ''}
-      ${factura.itbs > 0 ? `<div class="t-row"><span>ITBS (18%)</span><span>${fmt(factura.itbs)}</span></div>` : ''}
-      <div class="t-row grand"><span>TOTAL</span><span>${fmt(factura.total)}</span></div>
-      <div class="t-row"><span>Pagado</span><span style="font-weight:600;">${fmt(factura.pagado)}</span></div>
-      ${(factura.total - factura.pagado) > 0
-      ? `<div class="t-row"><span>Pendiente</span><span style="color:#dc2626;">${fmt(factura.total - factura.pagado)}</span></div>`
-      : `<div class="t-row"><span>Cambio</span><span style="color:#10b981;">${fmt(factura.pagado - factura.total)}</span></div>`
-    }
-    </div>
-  </div>
+      ${
+        ecf.comprobante
+          ? `
+            <div class="ecf-row">
+              <strong>e-NCF:</strong>
+              <span>${escapeHtml(ecf.comprobante)}</span>
+            </div>
+          `
+          : ""
+      }
 
-  <div class="footer">
-    <div>${empresa?.nombre || 'Mi Empresa'} · Documento Fiscal Válido</div>
-    <div>${empresa?.whatsapp ? `WhatsApp: ${empresa.whatsapp} · ` : ''}Gracias por su preferencia</div>
-    <div style="margin-top:8px;font-size:.65rem;">
-      Los artículos adquiridos pueden aplicar garantía según términos. Conservar este comprobante.
-    </div>
-  </div>
+      ${
+        ecf.estado
+          ? `
+            <div class="ecf-row">
+              <strong>Estado DGII:</strong>
+              <span>${escapeHtml(ecf.estado)}</span>
+            </div>
+          `
+          : ""
+      }
 
-</div></div>
-</body>
-</html>`
+      ${
+        ecf.codigoSeguridad
+          ? `
+            <div class="ecf-row">
+              <strong>Código de seguridad:</strong>
+              <span class="security-code">
+                ${escapeHtml(ecf.codigoSeguridad)}
+              </span>
+            </div>
+          `
+          : ""
+      }
+
+      ${
+        ecf.fechaFirma
+          ? `
+            <div class="ecf-row">
+              <strong>Fecha de firma:</strong>
+              <span>${formatDateTime(ecf.fechaFirma)}</span>
+            </div>
+          `
+          : ""
+      }
+
+      ${qr}
+      ${enlace}
+    </section>
+  `;
 }
 
-// ────────────────────────────────────────────────────────────────
-// FUNCIÓN PRINCIPAL exportada
-// ────────────────────────────────────────────────────────────────
-/**
- * Imprime una factura en formato ticket (80mm) o PDF carta.
- * @param {object} factura  - Objeto factura con detalles
- * @param {object} empresa  - Datos de la empresa
- * @param {object} control  - Controles de la empresa ({ tamanoFactura: 0|1 })
- */
+// ============================================================
+// DETALLES DE FACTURA
+// ============================================================
+
+function buildTicketDetails(factura) {
+  return obtenerDetalles(factura)
+    .map((detalle) => {
+      const cantidad = Number(detalle.cantidad) || 0;
+      const subtotal = Number(detalle.subTotal) || 0;
+      const itbis = Number(detalle.itbis) || 0;
+
+      return `
+        <div class="ticket-product">
+          <div class="product-name">
+            ${escapeHtml(obtenerDescripcionDetalle(detalle))}
+          </div>
+
+          <div class="product-values">
+            <span>${cantidad} x ${money(subtotal / (cantidad || 1))}</span>
+            <strong>${money(subtotal)}</strong>
+          </div>
+
+          ${
+            itbis > 0
+              ? `<div class="product-itbis">ITBIS: ${money(itbis)}</div>`
+              : ""
+          }
+        </div>
+      `;
+    })
+    .join("");
+}
+
+function buildPDFDetails(factura) {
+  return obtenerDetalles(factura)
+    .map((detalle) => {
+      const cantidad = Number(detalle.cantidad) || 0;
+      const subtotal = Number(detalle.subTotal) || 0;
+      const itbis = Number(detalle.itbis) || 0;
+
+      return `
+        <tr>
+          <td>${escapeHtml(obtenerDescripcionDetalle(detalle))}</td>
+          <td class="center">${cantidad}</td>
+          <td class="right">${money(subtotal / (cantidad || 1))}</td>
+          <td class="right">${money(itbis)}</td>
+          <td class="right">${money(subtotal + itbis)}</td>
+        </tr>
+      `;
+    })
+    .join("");
+}
+
+// ============================================================
+// TICKET 80 MM
+// ============================================================
+
+function buildTicketHTML(factura, empresa, logoBase64, qrDataUrl) {
+  const ecf = obtenerDatosECF(factura);
+
+  const nombreEmpresa = obtenerNombreEmpresa(empresa);
+  const rnc = obtenerRncEmpresa(empresa);
+  const direccion = obtenerDireccionEmpresa(empresa);
+  const telefono = obtenerTelefonoEmpresa(empresa);
+
+  const detalles = buildTicketDetails(factura);
+
+  const logo = logoBase64
+    ? `<img class="logo" src="${logoBase64}" alt="Logo" />`
+    : "";
+
+  const tipo = obtenerTipoComprobante(factura);
+
+  return `
+    <!DOCTYPE html>
+    <html lang="es">
+    <head>
+      <meta charset="UTF-8" />
+      <title>Factura #${escapeHtml(factura.facturaId)}</title>
+
+      <style>
+        @page {
+          size: 80mm auto;
+          margin: 3mm;
+        }
+
+        * {
+          box-sizing: border-box;
+        }
+
+        body {
+          width: 100%;
+          max-width: 74mm;
+          margin: 0 auto;
+          padding: 0;
+          color: #111;
+          font-family: Arial, sans-serif;
+          font-size: 11px;
+        }
+
+        .header {
+          text-align: center;
+          border-bottom: 1px dashed #555;
+          padding-bottom: 10px;
+          margin-bottom: 10px;
+        }
+
+        .logo {
+          max-width: 65px;
+          max-height: 65px;
+          object-fit: contain;
+          margin-bottom: 6px;
+        }
+
+        .company-name {
+          font-size: 16px;
+          font-weight: bold;
+          margin-bottom: 4px;
+        }
+
+        .company-info {
+          font-size: 10px;
+          line-height: 1.5;
+        }
+
+        .document-title {
+          text-align: center;
+          font-weight: bold;
+          font-size: 13px;
+          margin: 10px 0 4px;
+        }
+
+        .info {
+          border-bottom: 1px dashed #555;
+          padding-bottom: 8px;
+          margin-bottom: 8px;
+          line-height: 1.7;
+        }
+
+        .info-row {
+          display: flex;
+          justify-content: space-between;
+          gap: 5px;
+        }
+
+        .section-title {
+          font-weight: bold;
+          border-bottom: 1px solid #333;
+          padding-bottom: 4px;
+          margin: 10px 0 6px;
+        }
+
+        .ticket-product {
+          margin-bottom: 9px;
+          line-height: 1.4;
+        }
+
+        .product-name {
+          font-weight: bold;
+          overflow-wrap: anywhere;
+        }
+
+        .product-values {
+          display: flex;
+          justify-content: space-between;
+          gap: 5px;
+        }
+
+        .product-itbis {
+          text-align: right;
+          font-size: 10px;
+        }
+
+        .totals {
+          border-top: 1px dashed #555;
+          padding-top: 8px;
+          margin-top: 10px;
+          line-height: 1.8;
+        }
+
+        .total-row {
+          display: flex;
+          justify-content: space-between;
+        }
+
+        .grand-total {
+          font-size: 15px;
+          font-weight: bold;
+          border-top: 1px solid #333;
+          margin-top: 5px;
+          padding-top: 5px;
+        }
+
+        .ecf-section {
+          border-top: 1px dashed #555;
+          margin-top: 12px;
+          padding-top: 10px;
+          font-size: 10px;
+          overflow-wrap: anywhere;
+        }
+
+        .ecf-heading {
+          font-size: 11px;
+          font-weight: bold;
+          text-align: center;
+          margin-bottom: 8px;
+        }
+
+        .ecf-row {
+          display: flex;
+          flex-direction: column;
+          margin-bottom: 5px;
+          gap: 2px;
+        }
+
+        .security-code {
+          font-weight: bold;
+          letter-spacing: 1px;
+        }
+
+        .ecf-qr {
+          text-align: center;
+          margin: 10px auto;
+        }
+
+        .ecf-qr img {
+          width: 125px;
+          height: 125px;
+          object-fit: contain;
+        }
+
+        .ecf-qr span {
+          display: block;
+          font-size: 9px;
+        }
+
+        .ecf-link {
+          text-align: center;
+          margin-top: 8px;
+        }
+
+        .ecf-link a {
+          color: #111;
+          text-decoration: underline;
+          overflow-wrap: anywhere;
+        }
+
+        .footer {
+          border-top: 1px dashed #555;
+          text-align: center;
+          padding-top: 10px;
+          margin-top: 12px;
+          font-size: 10px;
+          line-height: 1.5;
+        }
+
+        @media print {
+          body {
+            width: 100%;
+          }
+        }
+      </style>
+    </head>
+
+    <body>
+      <header class="header">
+        ${logo}
+
+        <div class="company-name">${escapeHtml(nombreEmpresa)}</div>
+
+        <div class="company-info">
+          ${rnc ? `RNC: ${escapeHtml(rnc)}<br />` : ""}
+          ${direccion ? `${escapeHtml(direccion)}<br />` : ""}
+          ${telefono ? `Tel: ${escapeHtml(telefono)}` : ""}
+        </div>
+      </header>
+
+      <div class="document-title">${escapeHtml(tipo)}</div>
+
+      <section class="info">
+        <div class="info-row">
+          <strong>Factura:</strong>
+          <span>#${escapeHtml(factura.facturaId)}</span>
+        </div>
+
+        <div class="info-row">
+          <strong>Fecha:</strong>
+          <span>${formatDate(factura.fecha)}</span>
+        </div>
+
+        <div class="info-row">
+          <strong>Cliente:</strong>
+          <span>${escapeHtml(obtenerCliente(factura))}</span>
+        </div>
+
+        ${
+          factura.rncCliente
+            ? `
+              <div class="info-row">
+                <strong>RNC/Cédula:</strong>
+                <span>${escapeHtml(factura.rncCliente)}</span>
+              </div>
+            `
+            : ""
+        }
+
+        <div class="info-row">
+          <strong>Pago:</strong>
+          <span>${escapeHtml(obtenerMetodoPago(factura))}</span>
+        </div>
+
+        ${
+          ecf.comprobante
+            ? `
+              <div class="info-row">
+                <strong>e-NCF:</strong>
+                <span>${escapeHtml(ecf.comprobante)}</span>
+              </div>
+            `
+            : ""
+        }
+      </section>
+
+      <div class="section-title">DETALLE</div>
+
+      ${detalles || "<p>Sin detalles registrados</p>"}
+
+      <section class="totals">
+        <div class="total-row">
+          <span>Exento:</span>
+          <strong>${money(factura.exento)}</strong>
+        </div>
+
+        <div class="total-row">
+          <span>Gravado:</span>
+          <strong>${money(factura.gravado)}</strong>
+        </div>
+
+        <div class="total-row">
+          <span>ITBIS:</span>
+          <strong>${money(factura.itbis)}</strong>
+        </div>
+
+        <div class="total-row grand-total">
+          <span>TOTAL:</span>
+          <span>${money(factura.total)}</span>
+        </div>
+
+        <div class="total-row">
+          <span>Pagado:</span>
+          <strong>${money(factura.montoPagado)}</strong>
+        </div>
+
+        <div class="total-row">
+          <span>Pendiente:</span>
+          <strong>${money(Math.max(0, (factura.total || 0) - (factura.montoPagado || 0)))}</strong>
+        </div>
+      </section>
+
+      ${buildECFHTML(ecf, qrDataUrl, true)}
+
+      <footer class="footer">
+        Gracias por su compra.<br />
+        ¡Vuelva pronto!
+      </footer>
+    </body>
+    </html>
+  `;
+}
+
+// ============================================================
+// DOCUMENTO CARTA / PDF
+// ============================================================
+
+
+function buildPDFHTML(factura, empresa, logoBase64, qrDataUrl) {
+  const ecf = obtenerDatosECF(factura);
+
+  const nombreEmpresa = obtenerNombreEmpresa(empresa);
+  const rnc = obtenerRncEmpresa(empresa);
+  const direccion = obtenerDireccionEmpresa(empresa);
+  const telefono = obtenerTelefonoEmpresa(empresa);
+
+  const tipo = obtenerTipoComprobante(factura);
+
+  // Formateo de valores para que coincidan con la imagen (Ej: 4,24 en lugar de $4.24)
+  const formatoNumero = (val) => Number(val || 0).toFixed(2).replace(".", ",");
+
+  // Cálculos para los totales
+  const subtotalGravado = Number(factura.gravado) || 0;
+  const montoItbis = Number(factura.itbis) || 0;
+  const montoExento = Number(factura.exento) || 0;
+  const montoTotal = Number(factura.total) || 0;
+
+  // Generar filas de la tabla
+  const filasDetalle = obtenerDetalles(factura).map((detalle) => {
+    const cantidad = Number(detalle.cantidad) || 0;
+    const subtotal = Number(detalle.subTotal) || 0;
+    const itbis = Number(detalle.itbis) || 0;
+    const precioUnitario = subtotal / (cantidad || 1);
+
+    return `
+      <tr>
+        <td style="font-weight: bold;">${escapeHtml(obtenerDescripcionDetalle(detalle))}</td>
+        <td class="center">${formatoNumero(cantidad)}</td>
+        <td class="right">${formatoNumero(precioUnitario)}</td>
+        <td class="right">${formatoNumero(itbis)}</td>
+        <td class="right">${formatoNumero(subtotal + itbis)}</td>
+      </tr>
+    `;
+  }).join("");
+
+  // Logo (si existe)
+  const logoHTML = logoBase64
+    ? `<img class="logo" src="${logoBase64}" alt="Logo" />`
+    : "";
+
+  // QR
+  const qrHTML = qrDataUrl
+    ? `<img src="${qrDataUrl}" alt="QR DGII" style="width: 100px; height: 100px; object-fit: contain;" />`
+    : "";
+
+  return `
+    <!DOCTYPE html>
+    <html lang="es">
+    <head>
+      <meta charset="UTF-8" />
+      <title>Factura #${escapeHtml(factura.facturaId)}</title>
+
+      <style>
+        @page {
+          size: letter;
+          margin: 20mm;
+        }
+
+        * {
+          box-sizing: border-box;
+        }
+
+        body {
+          margin: 0;
+          padding: 0;
+          color: #000;
+          font-family: Arial, sans-serif;
+          font-size: 11px;
+        }
+
+        .header-top-line {
+          border-top: 1.5px solid #000;
+          margin-bottom: 20px;
+        }
+
+        .header-content {
+          display: flex;
+          justify-content: space-between;
+          align-items: flex-start;
+          margin-bottom: 30px;
+        }
+
+        .company-info-block {
+          max-width: 60%;
+        }
+
+        .company-name {
+          font-size: 20px;
+          font-weight: bold;
+          color: #1a4f8b; /* Azul corporativo de la imagen */
+          margin: 0 0 10px 0;
+          text-transform: uppercase;
+        }
+
+        .company-details {
+          line-height: 1.5;
+          font-size: 11px;
+        }
+
+        .company-details p {
+          margin: 2px 0;
+        }
+
+        .invoice-info-block {
+          text-align: right;
+          margin-top: 40px;
+        }
+
+        .invoice-type {
+          font-size: 12px;
+          font-weight: bold;
+          color: #1a4f8b;
+          margin-bottom: 5px;
+        }
+
+        .invoice-ncf {
+          font-weight: bold;
+          font-size: 11px;
+        }
+
+        .divider {
+          border-top: 1.5px solid #000;
+          margin: 15px 0;
+        }
+
+        .client-info {
+          margin-bottom: 15px;
+          font-size: 11px;
+          font-weight: bold;
+        }
+
+        .client-info p {
+          margin: 4px 0;
+        }
+
+        table {
+          width: 100%;
+          border-collapse: collapse;
+          margin-bottom: 20px;
+        }
+
+        th {
+          background-color: #1a4f8b; /* Azul de la cabecera de la tabla */
+          color: #fff;
+          text-align: left;
+          padding: 6px 8px;
+          font-size: 11px;
+          font-weight: bold;
+          border: 1px solid #1a4f8b;
+        }
+
+        td {
+          padding: 6px 8px;
+          border-bottom: 1px solid #ccc;
+          border-left: 1px solid #ccc;
+          border-right: 1px solid #ccc;
+          font-size: 11px;
+        }
+
+        .center { text-align: center; }
+        .right { text-align: right; }
+
+        .payment-method {
+          font-weight: bold;
+          font-size: 11px;
+          margin-bottom: 20px;
+        }
+
+        .payment-method ul {
+          margin: 5px 0 0 15px;
+          padding: 0;
+          font-weight: normal;
+        }
+
+        .footer-section {
+          display: flex;
+          justify-content: space-between;
+          align-items: flex-end;
+          margin-top: 20px;
+          border-top: 1.5px solid #000;
+          padding-top: 15px;
+        }
+
+        .qr-section {
+          width: 50%;
+        }
+
+        .qr-text {
+          font-size: 10px;
+          margin-top: 5px;
+        }
+
+        .totals-section {
+          width: 45%;
+        }
+
+        .totals-table {
+          width: 100%;
+          border-collapse: collapse;
+        }
+
+        .totals-table td {
+          border: 1px solid #ccc;
+          padding: 4px 8px;
+        }
+
+        .totals-table .label {
+          text-align: left;
+        }
+
+        .totals-table .value {
+          text-align: right;
+        }
+
+        .totals-table .total-row td {
+          font-weight: bold;
+          font-size: 12px;
+        }
+
+      </style>
+    </head>
+
+    <body>
+      <!-- Línea superior -->
+      <div class="header-top-line"></div>
+
+      <!-- Encabezado: Empresa y Datos de Factura -->
+      <div class="header-content">
+        <div class="company-info-block">
+          ${logoHTML}
+          <h1 class="company-name">${escapeHtml(nombreEmpresa)}</h1>
+          <div class="company-details">
+            ${rnc ? `<p>RNC: ${escapeHtml(rnc)}</p>` : ""}
+            ${direccion ? `<p>Dirección: ${escapeHtml(direccion)}</p>` : ""}
+            ${telefono ? `<p>Teléfono: ${escapeHtml(telefono)}</p>` : ""}
+            <p><strong>Fecha Emisión:</strong> ${formatDate(factura.fecha)}</p>
+          </div>
+        </div>
+
+        <div class="invoice-info-block">
+          <div class="invoice-type">${escapeHtml(tipo)}</div>
+          <div class="invoice-ncf">e-NCF: ${escapeHtml(ecf.comprobante || "—")}</div>
+        </div>
+      </div>
+
+      <!-- Línea divisoria -->
+      <div class="divider"></div>
+
+      <!-- Datos del Cliente -->
+      <div class="client-info">
+        <p>Razón Social Cliente: ${escapeHtml(obtenerCliente(factura))}</p>
+        <p>RNC Cliente: ${escapeHtml(factura.rncCliente || "—")}</p>
+      </div>
+
+      <!-- Tabla de Detalles -->
+      <table>
+        <thead>
+          <tr>
+            <th>Descripción</th>
+            <th class="center">Cantidad</th>
+            <th class="right">Precio</th>
+            <th class="right">ITBIS</th>
+            <th class="right">Valor</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${filasDetalle || '<tr><td colspan="5" class="center">Sin detalles</td></tr>'}
+        </tbody>
+      </table>
+
+      <!-- Monto y Forma de Pago -->
+      <div class="payment-method">
+        Monto a Pagar: ${formatoNumero(montoTotal)}
+        <br/>
+        Formas de Pago:
+        <ul>
+          <li>${escapeHtml(obtenerMetodoPago(factura))}</li>
+        </ul>
+      </div>
+
+      <!-- Pie de página: QR y Totales -->
+      <div class="footer-section">
+        <div class="qr-section">
+          ${qrHTML}
+          <div class="qr-text">
+            Código de Seguridad: ${escapeHtml(ecf.codigoSeguridad || "—")}<br/>
+            Fecha Firma: ${formatDateTime(ecf.fechaFirma)}
+          </div>
+        </div>
+
+        <div class="totals-section">
+          <table class="totals-table">
+            <tr>
+              <td class="label">Subtotal Gravado</td>
+              <td class="value">${formatoNumero(subtotalGravado)}</td>
+            </tr>
+            <tr>
+              <td class="label">Monto ITBIS</td>
+              <td class="value">${formatoNumero(montoItbis)}</td>
+            </tr>
+            <tr>
+              <td class="label">Monto Exento</td>
+              <td class="value">${formatoNumero(montoExento)}</td>
+            </tr>
+            <tr class="total-row">
+              <td class="label">Monto Total</td>
+              <td class="value">${formatoNumero(montoTotal)}</td>
+            </tr>
+          </table>
+        </div>
+      </div>
+
+    </body>
+    </html>
+  `;
+}
+// ============================================================
+// VENTANA DE IMPRESIÓN
+// ============================================================
+
+function abrirVentanaImpresion(html, esTicket) {
+  const ventana = window.open(
+    "",
+    "_blank",
+    "width=900,height=750"
+  );
+
+  if (!ventana) {
+    throw new Error(
+      "El navegador bloqueó la ventana de impresión. Permite las ventanas emergentes."
+    );
+  }
+
+  ventana.document.open();
+  ventana.document.write(html);
+  ventana.document.close();
+
+  const imprimir = () => {
+    ventana.focus();
+    ventana.print();
+  };
+
+  ventana.onload = () => {
+    imprimir();
+  };
+
+  // Fallback para navegadores donde onload se dispara antes
+  // de terminar de cargar las imágenes.
+  setTimeout(() => {
+    if (!ventana.closed) {
+      imprimir();
+    }
+  }, 1000);
+}
+
+// ============================================================
+// FUNCIÓN PRINCIPAL
+// ============================================================
+
 export async function printFactura(factura, empresa, control) {
-  const esTicket = (control?.tamanoFactura ?? 0) === 0
-  const logoBase64 = await loadLogo()
+  if (!factura) {
+    throw new Error("No se recibió la información de la factura.");
+  }
+
+  const esTicket = Number(control?.tamanoFactura ?? 0) === 0;
+
+  const ecf = obtenerDatosECF(factura);
+
+  const [logoBase64, qrDataUrl] = await Promise.all([
+    loadLogo(empresa),
+    generarQRFactura(ecf.urlDgii),
+  ]);
 
   const html = esTicket
-    ? buildTicketHTML(factura, empresa, logoBase64)
-    : buildPDFHTML(factura, empresa, logoBase64)
+    ? buildTicketHTML(factura, empresa, logoBase64, qrDataUrl)
+    : buildPDFHTML(factura, empresa, logoBase64, qrDataUrl);
 
-  abrirVentanaImpresion(html, esTicket)
+  abrirVentanaImpresion(html, esTicket);
 }

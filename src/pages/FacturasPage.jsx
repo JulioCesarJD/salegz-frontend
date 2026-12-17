@@ -11,7 +11,11 @@ import {
   Clock3,
   Ban,
   CircleDollarSign,
+  ExternalLink,
 } from "lucide-react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+
+import { useNavigate } from "react-router-dom";
 
 import { useAuthStore } from "../store/authStore";
 import { usePermiso } from "../hooks/usePermiso";
@@ -23,13 +27,14 @@ import { TIPO_COMPROBANTE, METODO_PAGO_UI } from "../constants/facturacion";
 import { fmt } from "../utils/format";
 import { localDate } from "../utils/date";
 import { FacturaDetalle } from "../components/features/facturas/FacturaDetalle";
-import { CobroModal } from "../components/features/facturas/CobroModal";
-import { NuevaFacturaModal } from "../components/features/facturas/NuevaFacturaModal";
+import { CobroModal } from "../components/features/facturas/CobroModal"; 
 import { AdminPinModal } from "../components/features/AdminModal/Adminpinmodal";
 
 import * as commonService from "../services/commonService";
 import * as facturasService from "../services/facturasService";
 import { printFactura } from "../utils/print/printFactura";
+
+import { useOnEnterDgii } from "../hooks/useOnEnterDgii";
 
 // ======================================================
 // ESTADOS DE FACTURA
@@ -106,6 +111,65 @@ const EstadoBadge = ({ estado }) => {
 };
 
 // ======================================================
+// BADGE ESTADO DGII / e-CF
+// ======================================================
+
+const estadosConfig = {
+  ACEPTADO: {
+    className: "bg-green-500/10 text-green-600 border-green-500/20",
+    dot: "bg-green-500",
+  },
+
+  RECHAZADO: {
+    className: "bg-red-500/10 text-red-600 border-red-500/20",
+    dot: "bg-red-500",
+  },
+
+  PENDIENTE: {
+    className: "bg-amber-500/10 text-amber-600 border-amber-500/20",
+    dot: "bg-amber-500",
+  },
+
+  "EN PROCESO": {
+    className: "bg-blue-500/10 text-blue-600 border-blue-500/20",
+    dot: "bg-blue-500",
+  },
+
+  "ACEPTADO CONDICIONAL": {
+    className: "bg-lime-400/10 text-lime-600 border-lime-500/20",
+    dot: "bg-lime-500",
+  },
+};
+
+const EstadoComprobanteBadge = ({ estado, ncf }) => {
+  if (!estado && !ncf) {
+    return (
+      <span className="inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold bg-gray-500/10 text-gray-500 whitespace-nowrap">
+        Sin e-CF
+      </span>
+    );
+  }
+
+  const estadoNormalizado = String(estado || "")
+    .trim()
+    .toUpperCase();
+
+  const cfg = estadosConfig[estadoNormalizado] ?? {
+    className: "bg-gray-500/10 text-gray-500 border-gray-500/20",
+    dot: "bg-gray-400",
+  };
+
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[10px] font-semibold whitespace-nowrap ${cfg.className}`}
+    >
+      <span className={`w-1.5 h-1.5 rounded-full ${cfg.dot}`} />
+      {estado || "—"}
+    </span>
+  );
+};
+
+// ======================================================
 // HELPERS
 // ======================================================
 
@@ -114,12 +178,10 @@ const tipoPagoLabel = (f) =>
 
 const tipoComprobanteLabel = (tc) => {
   if (tc == null || tc === "") return "—";
-
   const comprobante = TIPO_COMPROBANTE.find(
-    (item) => item.codigo === String(tc) || item.valor === Number(tc),
+    (item) => item.valor === Number(tc) || item.codigo === String(tc),
   );
-
-  return comprobante?.label || String(tc);
+  return comprobante?.label || `E${tc}`;
 };
 
 // ======================================================
@@ -130,7 +192,8 @@ export function FacturasPage() {
   const { user } = useAuthStore();
   const isAdmin = isAdminUser(user);
   const { puedeVer, puedeAcceder } = usePermiso();
-
+  const qc = useQueryClient();
+  const navigate = useNavigate();
   const hoy = localDate();
 
   const [search, setSearch] = useState("");
@@ -144,6 +207,24 @@ export function FacturasPage() {
   const [pinPendiente, setPinPendiente] = useState(null);
 
   const puedeVerFacturas = puedeVer("verFacturas");
+
+  // ======================================================
+  // Sincronización DGII (mutation) — SIEMPRE antes de returns
+  // ======================================================
+  const actualizarDgiiMutation = useMutation({
+    mutationFn: () => facturasService.actualizarEstadosDgii(),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["facturas"] });
+    },
+    onError: (e) => {
+      // Silencioso: no rompemos la UI por un fallo de sincronización
+      console.warn("[DGII] no se pudo sincronizar estados:", e?.message || e);
+    },
+  });
+
+  useOnEnterDgii(() => actualizarDgiiMutation.mutateAsync(), {
+    enabled: puedeVerFacturas,
+  });
 
   const { data, isLoading } = useFacturas(
     {
@@ -183,7 +264,8 @@ export function FacturasPage() {
     return (
       !q ||
       (f.nombreCliente || "").toLowerCase().includes(q) ||
-      String(f.facturaId).includes(q)
+      String(f.facturaId).includes(q) ||
+      (f.comprobante || "").toLowerCase().includes(q)
     );
   });
 
@@ -204,19 +286,6 @@ export function FacturasPage() {
   const cantidadEstado = (key) =>
     facturas.filter((f) => normalizarEstado(f.estado) === key).length;
 
-  const onNuevaFacturaSuccess = (res) => {
-    setModal(null);
-
-    if (res?.tipo) return;
-
-    const facturaId = res?.facturaId;
-
-    if (facturaId) {
-      facturasService
-        .getFacturaById(facturaId)
-        .then((data) => setCobroFactura(data));
-    }
-  };
 
   const handleImprimir = async (facturaId) => {
     try {
@@ -250,18 +319,15 @@ export function FacturasPage() {
 
   return (
     <div className="space-y-5 px-4 sm:px-0">
-      {/* HEADER */}
+      
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h1 className="page-title">Facturas</h1>
-          <p className="text-sm text-[var(--text-muted)]">
-            {facturas.length} facturas registradas
-          </p>
         </div>
 
         {puedeAcceder(["crearFacturas"]) && (
           <button
-            onClick={() => setModal("nueva")}
+            onClick={() => navigate("/facturas/nueva")}
             className="btn-primary w-full sm:w-auto"
             style={{
               background: "linear-gradient(135deg, #16a34a 0%, #15803d 100%)",
@@ -273,69 +339,22 @@ export function FacturasPage() {
         )}
       </div>
 
-      {/* ESTADÍSTICAS */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <div className="card p-4">
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <p className="text-xs text-[var(--text-muted)]">Total</p>
-              <p className="text-2xl font-extrabold text-[var(--text-primary)] mt-1">
-                {facturas.length}
-              </p>
-            </div>
-            <div className="p-2.5 rounded-xl bg-gray-500/10 text-gray-500">
-              <FileText size={20} />
-            </div>
-          </div>
-        </div>
-
-        <div className="card p-4">
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <p className="text-xs text-[var(--text-muted)]">Saldadas</p>
-              <p className="text-2xl font-extrabold text-green-500 mt-1">
-                {cantidadEstado(2)}
-              </p>
-            </div>
-            <div className="p-2.5 rounded-xl bg-green-500/10 text-green-500">
-              <CheckCircle2 size={20} />
-            </div>
-          </div>
-        </div>
-
-        <div className="card p-4">
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <p className="text-xs text-[var(--text-muted)]">
-                Cuentas abiertas
-              </p>
-              <p className="text-2xl font-extrabold text-amber-500 mt-1">
-                {cantidadEstado(3)}
-              </p>
-            </div>
-            <div className="p-2.5 rounded-xl bg-amber-500/10 text-amber-500">
-              <Clock3 size={20} />
-            </div>
-          </div>
-        </div>
-
-        <div className="card p-4">
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <p className="text-xs text-[var(--text-muted)]">Canceladas</p>
-              <p className="text-2xl font-extrabold text-red-500 mt-1">
-                {cantidadEstado(0)}
-              </p>
-            </div>
-            <div className="p-2.5 rounded-xl bg-red-500/10 text-red-500">
-              <Ban size={20} />
-            </div>
-          </div>
-        </div>
-      </div>
-
       {/* RESUMEN FINANCIERO */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="card flex items-center gap-3 p-4">
+          <div className="p-3 rounded-xl bg-green-500/10 text-green-500">
+            <FileText size={20} />
+          </div>
+          <div>
+            <p className="text-xs text-[var(--text-muted)]">
+              Factura registrada
+            </p>
+            <p className="text-lg font-extrabold text-green-500">
+              {facturas.length}
+            </p>
+          </div>
+        </div>
+
         <div className="card flex items-center gap-3 p-4">
           <div className="p-3 rounded-xl bg-green-500/10 text-green-500">
             <DollarSign size={20} />
@@ -368,9 +387,6 @@ export function FacturasPage() {
             <h2 className="text-sm font-bold text-[var(--text-primary)]">
               Estados de facturas
             </h2>
-            <p className="text-xs text-[var(--text-muted)] mt-1">
-              Referencia de colores utilizados en el sistema.
-            </p>
           </div>
           <div className="p-2 rounded-xl bg-green-500/10 text-green-500">
             <FileText size={18} />
@@ -405,27 +421,24 @@ export function FacturasPage() {
       </div>
 
       {/* FILTROS */}
-      <div className="card p-4">
-        <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-end flex-wrap">
-          <div className="relative flex-1 sm:flex-none">
-            <Search
-              size={15}
-              className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]"
-            />
-            <input
-              className="input pl-9 w-full sm:w-64"
-              placeholder="Buscar cliente o # factura..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </div>
-
-          <div>
-            <label className="label text-xs">Estado</label>
+      <div className="card p-5 space-y-4">
+        {/* FILA 1: Filtros Principales */}
+        <div className="flex flex-col sm:flex-row gap-3 items-end">
+          {/* Estado */}
+          <div className="w-full sm:w-48">
+            <label className="label text-xs font-semibold text-[var(--text-muted)] mb-1 block">
+              Estado
+            </label>
             <select
-              className="input w-full sm:w-40"
+              className="input w-full"
               value={estado}
-              onChange={(e) => setEstado(e.target.value)}
+              onChange={(e) => {
+                setEstado(e.target.value);
+                if (e.target.value) {
+                  setDesde("");
+                  setHasta("");
+                }
+              }}
             >
               <option value="">Todos los estados</option>
               {Object.entries(ESTADOS).map(([key, item]) => (
@@ -436,57 +449,21 @@ export function FacturasPage() {
             </select>
           </div>
 
-          <div className="flex gap-2">
-            <div className="flex-1">
-              <label className="label text-xs">Desde</label>
-              <input
-                type="date"
-                className="input w-full sm:w-36"
-                value={desde}
-                onChange={(e) => setDesde(e.target.value)}
-              />
-            </div>
-
-            <div className="flex-1">
-              <label className="label text-xs">Hasta</label>
-              <input
-                type="date"
-                className="input w-full sm:w-36"
-                value={hasta}
-                onChange={(e) => setHasta(e.target.value)}
-              />
-            </div>
-          </div>
-
-          <div className="flex gap-2">
-            <button
-              onClick={() => {
-                setDesde(hoy);
-                setHasta(hoy);
-              }}
-              className="btn-secondary btn-sm flex-1"
-            >
-              Hoy
-            </button>
-
-            <button
-              onClick={() => {
-                const d = new Date();
-                setDesde(localDate(new Date(d.getFullYear(), d.getMonth(), 1)));
-                setHasta(hoy);
-              }}
-              className="btn-secondary btn-sm flex-1"
-            >
-              Este mes
-            </button>
-          </div>
-
-          <div>
-            <label className="label text-xs">Tipo comprobante</label>
+          {/* Tipo Comprobante */}
+          <div className="w-full sm:w-64">
+            <label className="label text-xs font-semibold text-[var(--text-muted)] mb-1 block">
+              Tipo comprobante
+            </label>
             <select
-              className="input w-full sm:w-64"
+              className="input w-full"
               value={tipoCompFiltro}
-              onChange={(e) => setTipoCompFiltro(e.target.value)}
+              onChange={(e) => {
+                setTipoCompFiltro(e.target.value);
+                if (e.target.value) {
+                  setDesde("");
+                  setHasta("");
+                }
+              }}
             >
               <option value="">Todos los tipos</option>
               {TIPO_COMPROBANTE.map((tipo) => (
@@ -497,11 +474,125 @@ export function FacturasPage() {
             </select>
           </div>
         </div>
+
+        {/* FILA 2: Fechas*/}
+        <div className="flex flex-col xl:flex-row gap-3 items-end justify-between p-3 rounded-xl bg-[var(--bg-tertiary)]/30 border border-[var(--border)]">
+          {/* Contenedor de Fechas y Botones Rápidos */}
+          <div className="flex flex-col md:flex-row gap-3 w-full xl:w-auto items-end">
+            {/* Inputs de Fecha */}
+            <div className="flex gap-3 w-full md:w-auto">
+              <div className="flex-1 md:w-40">
+                <label className="label text-xs font-semibold text-[var(--text-muted)] mb-1 block">
+                  Desde
+                </label>
+                <input
+                  type="date"
+                  className="input w-full"
+                  value={desde}
+                  onChange={(e) => setDesde(e.target.value)}
+                />
+              </div>
+              <div className="flex-1 md:w-40">
+                <label className="label text-xs font-semibold text-[var(--text-muted)] mb-1 block">
+                  Hasta
+                </label>
+                <input
+                  type="date"
+                  className="input w-full"
+                  value={hasta}
+                  onChange={(e) => setHasta(e.target.value)}
+                />
+              </div>
+            </div>
+
+            {/* Separador visual opcional */}
+            <div className="hidden md:block h-8 w-px bg-[var(--border)] mx-1"></div>
+
+            {/* Botones de acceso rápido */}
+            <div className="flex gap-2 w-full md:w-auto">
+              <button
+                onClick={() => {
+                  setDesde(hoy);
+                  setHasta(hoy);
+                }}
+                className="btn-secondary btn-sm flex-1 md:flex-none text-xs"
+              >
+                Hoy
+              </button>
+
+              <button
+                onClick={() => {
+                  const d = new Date();
+                  const day = d.getDay() || 7;
+                  const diff = d.getDate() - day + 1;
+                  const startOfWeek = new Date(d.setDate(diff));
+                  setDesde(localDate(startOfWeek));
+                  setHasta(hoy);
+                }}
+                className="btn-secondary btn-sm flex-1 md:flex-none text-xs"
+              >
+                Semana
+              </button>
+
+              <button
+                onClick={() => {
+                  const d = new Date();
+                  setDesde(
+                    localDate(new Date(d.getFullYear(), d.getMonth(), 1)),
+                  );
+                  setHasta(hoy);
+                }}
+                className="btn-secondary btn-sm flex-1 md:flex-none text-xs"
+              >
+                Este mes
+              </button>
+            </div>
+          </div>
+
+          {/* Botón Limpiar (Al final de la línea) */}
+          <div className="w-full xl:w-auto mt-2 xl:mt-0">
+            <button
+              onClick={() => {
+                setSearch("");
+                setEstado("");
+                setTipoCompFiltro("");
+                setDesde(hoy);
+                setHasta(hoy);
+              }}
+              className="btn-secondary bg-amber-300 text-bl btn-md w-full xl:w-auto  hover:bg-amber-400 flex items-center justify-center gap-2 whitespace-nowrap"
+              title="Limpiar todos los filtros"
+            >
+              <XCircle size={14} />
+              Limpiar filtros
+            </button>
+          </div>
+        </div>
+
+        {/* FILA 3: Búsqueda */}
+        <div className="pt-2 flex flex-col sm:flex-row items-center justify-between gap-3">
+          <div className="relative w-full sm:w-80">
+            <Search
+              size={15}
+              className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]"
+            />
+            <input
+              className="input pl-9 w-full"
+              placeholder="Buscar cliente, # factura o e-NCF..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
+
+          <div className="text-xs font-medium text-[var(--text-muted)] w-full sm:w-auto text-left sm:text-right">
+            {list.length} resultado{list.length !== 1 ? "s" : ""} encontrado
+            {list.length !== 1 ? "s" : ""}
+          </div>
+        </div>
       </div>
 
       {/* TABLA */}
       <div className="tbl-wrap overflow-x-auto">
-        <table className="tbl min-w-[1000px] w-full">
+        <table className="tbl min-w-[1150px] w-full">
           <thead>
             <tr>
               <th>#</th>
@@ -513,6 +604,8 @@ export function FacturasPage() {
               <th className="text-right">Pendiente</th>
               <th>Estado</th>
               <th>Comprobante</th>
+              <th>e-NCF</th>
+              <th>DGII</th>
               <th>Acciones</th>
             </tr>
           </thead>
@@ -521,7 +614,7 @@ export function FacturasPage() {
             {isLoading ? (
               <tr>
                 <td
-                  colSpan={10}
+                  colSpan={12}
                   className="text-center py-10 text-[var(--text-muted)]"
                 >
                   Cargando facturas...
@@ -529,7 +622,7 @@ export function FacturasPage() {
               </tr>
             ) : list.length === 0 ? (
               <tr>
-                <td colSpan={10} className="text-center py-12">
+                <td colSpan={12} className="text-center py-12">
                   <FileText
                     size={28}
                     className="mx-auto mb-2 text-[var(--text-muted)]"
@@ -592,6 +685,17 @@ export function FacturasPage() {
                       {tipoComprobanteLabel(f.tipoComprobante)}
                     </td>
 
+                    <td className="text-xs font-mono text-[var(--text-secondary)] whitespace-nowrap">
+                      {f.comprobante || "—"}
+                    </td>
+
+                    <td>
+                      <EstadoComprobanteBadge
+                        estado={f.estadoComprobante}
+                        ncf={f.comprobante}
+                      />
+                    </td>
+
                     <td>
                       <div className="flex gap-1 flex-nowrap">
                         <button
@@ -609,6 +713,18 @@ export function FacturasPage() {
                         >
                           <Printer size={14} />
                         </button>
+
+                        {f.urlDgii && (
+                          <a
+                            href={f.urlDgii}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="btn-ghost btn-icon btn-sm text-blue-500"
+                            title="Verificar en DGII"
+                          >
+                            <ExternalLink size={14} />
+                          </a>
+                        )}
 
                         {[1, 3].includes(estadoActual) && saldo > 0 && (
                           <button
@@ -639,14 +755,7 @@ export function FacturasPage() {
         </table>
       </div>
 
-      {/* MODALES */}
-      {modal === "nueva" && (
-        <NuevaFacturaModal
-          onClose={() => setModal(null)}
-          onSaveSuccess={onNuevaFacturaSuccess}
-        />
-      )}
-
+      {/* MODALES */} 
       {modal?.ver && (
         <FacturaDetalle facturaId={modal.ver} onClose={() => setModal(null)} />
       )}

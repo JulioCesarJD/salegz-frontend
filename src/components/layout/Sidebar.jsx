@@ -25,6 +25,7 @@ import {
   MapPin,
   ChefHat,
   CalendarDays,
+  Hash,
 } from "lucide-react";
 import clsx from "clsx";
 import { useAuthStore } from "../../store/authStore";
@@ -66,6 +67,19 @@ const NAV_ITEMS = [
     icon: ClipboardList,
     permission: "Cotizaciones.Ver",
   },
+  // {
+  //   to: "/ncf",
+  //   label: "Gestion de NCF",
+  //   icon: Hash,
+  //   alwaysVisible: true, // ← siempre visible, sin importar permisos
+  // },
+  {
+    to: "/comprobantes",
+    label: "Gestión de NCF",
+    icon: Hash,
+    alwaysVisible: true, // ← siempre visible, sin importar permisos
+  },
+
   {
     to: "/clientes",
     label: "Clientes",
@@ -183,7 +197,7 @@ export function Sidebar({ collapsed, onToggle }) {
   const { user, logout } = useAuthStore();
   const navigate = useNavigate();
   const isAdmin = isAdminUser(user);
-  const empresaNombre = user?.empresaNombre || "";
+  const empresaNombre = user?.empresaNombre || "SALE GZ";
 
   // Suscripción a los códigos: el sidebar se re-renderiza si cambian los permisos
   const codigos = usePermisosStore((s) => s.codigos);
@@ -197,6 +211,7 @@ export function Sidebar({ collapsed, onToggle }) {
     const visibles = NAV_ITEMS.filter((item) => {
       if (item.divider) return true;
       if (item.adminOnly && !isAdmin) return false;
+      if (item.alwaysVisible) return true;
       if (item.permission && !codigos.includes(item.permission)) return false;
       return true;
     });
@@ -230,7 +245,7 @@ export function Sidebar({ collapsed, onToggle }) {
         </div>
         {showLabels && (
           <span
-            className="font-extrabold text-base tracking-tight"
+            className="font-semibold text-base "
             style={{ color: "var(--text-primary)" }}
           >
             {empresaNombre}

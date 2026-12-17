@@ -26,6 +26,8 @@ export const useFacturas = (filters = {}, options = {}) => {
   });
 };
 
+
+
 export const useFactura = (facturaId) => {
   return useQuery({
     queryKey: ['factura', facturaId],
@@ -126,5 +128,19 @@ export const useActualizarFactura = (onSuccessCallback) => {
         e.response?.data?.title ||
         'Error al actualizar factura'
       ),
-  });
+  }); 
 };
+
+// ACTUALIZACION DE ESTADOS DE COMPROBANTES ELECTRÓNICOS (DGII)
+export const useActualizarEstadosDgii = () => {
+  const qc = useQueryClient()
+
+  return useMutation({
+    mutationFn: facturasService.actualizarEstadosDgii,
+    onSuccess: () => {
+      // Refresca el listado para que se vean los nuevos estados
+      qc.invalidateQueries({ queryKey: ['facturas'] })
+    },
+  })
+}
+
