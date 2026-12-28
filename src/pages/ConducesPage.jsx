@@ -1,19 +1,40 @@
-import React, { Fragment, useState } from 'react';
-import { Plus, Search, Edit2, Shield, Trash2, CalendarCheck, BusFront, ChevronDown, ChevronRight } from 'lucide-react';
-import { usePermiso } from '../hooks/usePermiso';
-import { P } from '../store/permisosStore';
-import { useConduces, useCreateConduce, useUpdateConduce, useDeleteConduce, useGenerarJornada } from '../hooks/useConduces';
-import { useEscuelas } from '../hooks/useEscuelas';
-import { useMenuComida } from '../hooks/useMenuComida';
-import { usePostres } from '../hooks/usePostres';
-import { useRecetas } from '../hooks/useRecetas';
-import { ESTADOS_CONDUCE, estadoConduceBadge, estadoConduceLabel } from '../models/conduces';
-import { ConfirmDialog } from '../components/common/ConfirmDialog';
-import { ConduceModal } from '../components/features/cocina/ConduceModal';
-import { JornadaModal } from '../components/features/cocina/JornadaModal';
-import { fmt } from '../utils/format';
+import React, { Fragment, useState } from "react";
+import {
+  Plus,
+  Search,
+  Edit2,
+  Shield,
+  Trash2,
+  CalendarCheck,
+  BusFront,
+  ChevronDown,
+  ChevronRight,
+} from "lucide-react";
+import { usePermiso } from "../hooks/usePermiso";
+import { P } from "../store/permisosStore";
+import {
+  useConduces,
+  useCreateConduce,
+  useUpdateConduce,
+  useDeleteConduce,
+  useGenerarJornada,
+} from "../hooks/useConduces";
+import { useEscuelas } from "../hooks/useEscuelas";
+import { useMenuComida } from "../hooks/useMenuComida";
+import { usePostres } from "../hooks/usePostres";
+import { useRecetas } from "../hooks/useRecetas";
+import {
+  ESTADOS_CONDUCE,
+  estadoConduceBadge,
+  estadoConduceLabel,
+} from "../models/conduces";
+import { ConfirmDialog } from "../components/common/ConfirmDialog";
+import { ConduceModal } from "../components/features/cocina/ConduceModal";
+import { JornadaModal } from "../components/features/cocina/JornadaModal";
+import { fmt } from "../utils/format";
 
-const fmtFecha = (value) => (value ? new Date(value).toLocaleDateString('es-DO') : '—');
+const fmtFecha = (value) =>
+  value ? new Date(value).toLocaleDateString("es-DO") : "—";
 
 export function ConducesPage() {
   const { puedeVer, tienePermiso } = usePermiso();
@@ -24,28 +45,31 @@ export function ConducesPage() {
   const puedeGenerar = tienePermiso(P.Conduces.GenerarJornada);
   const puedeVerRecetas = puedeVer(P.Recetas.Ver);
 
-  const [search, setSearch] = useState('');
-  const [filtroEstado, setFiltroEstado] = useState('');
+  const [search, setSearch] = useState("");
+  const [filtroEstado, setFiltroEstado] = useState("");
   const [modal, setModal] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [expandido, setExpandido] = useState(null);
 
-  const { data: conduces = [], isLoading } = useConduces({ pageSize: 200 }, { enabled: puedeAcceder });
+  const { data: conduces = [], isLoading } = useConduces(
+    { pageSize: 200 },
+    { enabled: puedeAcceder },
+  );
   const { data: escuelas = [] } = useEscuelas(
     { pageSize: 200 },
-    { enabled: puedeAcceder && puedeVer(P.Escuelas.Ver) }
+    { enabled: puedeAcceder && puedeVer(P.Escuelas.Ver) },
   );
   const { data: menu = [] } = useMenuComida(
     { pageSize: 200 },
-    { enabled: puedeAcceder && puedeVer(P.MenuComida.Ver) }
+    { enabled: puedeAcceder && puedeVer(P.MenuComida.Ver) },
   );
   const { data: postres = [] } = usePostres(
     { pageSize: 200 },
-    { enabled: puedeAcceder && puedeVer(P.Postres.Ver) }
+    { enabled: puedeAcceder && puedeVer(P.Postres.Ver) },
   );
   const { data: recetas = [] } = useRecetas(
     { pageSize: 200 },
-    { enabled: puedeAcceder && puedeVerRecetas }
+    { enabled: puedeAcceder && puedeVerRecetas },
   );
 
   const create = useCreateConduce(() => setModal(null));
@@ -57,8 +81,15 @@ export function ConducesPage() {
     return (
       <div className="flex items-center justify-center min-h-screen">
         <div className="text-center">
-          <h2 style={{ color: 'var(--text-primary)' }} className="text-2xl font-bold mb-2">Acceso Denegado</h2>
-          <p style={{ color: 'var(--text-muted)' }}>No tienes permisos para acceder a conduces</p>
+          <h2
+            style={{ color: "var(--text-primary)" }}
+            className="text-2xl font-bold mb-2"
+          >
+            Acceso Denegado
+          </h2>
+          <p style={{ color: "var(--text-muted)" }}>
+            No tienes permisos para acceder a conduces
+          </p>
         </div>
       </div>
     );
@@ -66,13 +97,15 @@ export function ConducesPage() {
 
   const list = conduces.filter((c) => {
     const q = search.toLowerCase();
-    const matchQ = !q ||
-      String(c.numeroConduce ?? '').includes(q) ||
-      (c.escuelaNombre || '').toLowerCase().includes(q) ||
-      (c.menuComidaNombre || '').toLowerCase().includes(q) ||
-      (c.postreNombre || '').toLowerCase().includes(q) ||
-      (c.servicio || '').toLowerCase().includes(q);
-    const matchEstado = filtroEstado === '' || Number(c.estado) === Number(filtroEstado);
+    const matchQ =
+      !q ||
+      String(c.numeroConduce ?? "").includes(q) ||
+      (c.escuelaNombre || "").toLowerCase().includes(q) ||
+      (c.menuComidaNombre || "").toLowerCase().includes(q) ||
+      (c.postreNombre || "").toLowerCase().includes(q) ||
+      (c.servicio || "").toLowerCase().includes(q);
+    const matchEstado =
+      filtroEstado === "" || Number(c.estado) === Number(filtroEstado);
     return matchQ && matchEstado;
   });
 
@@ -85,12 +118,18 @@ export function ConducesPage() {
         </div>
         <div className="flex gap-2">
           {puedeGenerar && (
-            <button onClick={() => setModal({ tipo: 'jornada' })} className="btn-secondary">
+            <button
+              onClick={() => setModal({ tipo: "jornada" })}
+              className="btn-secondary"
+            >
               <CalendarCheck size={15} /> Generar jornada
             </button>
           )}
           {puedeCrear && (
-            <button onClick={() => setModal({ tipo: 'nuevo' })} className="btn-primary">
+            <button
+              onClick={() => setModal({ tipo: "nuevo" })}
+              className="btn-primary"
+            >
               <Plus size={15} /> Nuevo conduce
             </button>
           )}
@@ -99,7 +138,11 @@ export function ConducesPage() {
 
       <div className="flex flex-wrap gap-3">
         <div className="relative max-w-sm flex-1 min-w-[240px]">
-          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2" style={{ color: 'var(--text-muted)' }} />
+          <Search
+            size={14}
+            className="absolute left-3 top-1/2 -translate-y-1/2"
+            style={{ color: "var(--text-muted)" }}
+          />
           <input
             className="input pl-8"
             placeholder="Buscar # conduce, escuela, menú, postre..."
@@ -114,7 +157,9 @@ export function ConducesPage() {
         >
           <option value="">Todos los estados</option>
           {Object.entries(ESTADOS_CONDUCE).map(([value, info]) => (
-            <option key={value} value={value}>{info.label}</option>
+            <option key={value} value={value}>
+              {info.label}
+            </option>
           ))}
         </select>
       </div>
@@ -124,7 +169,7 @@ export function ConducesPage() {
           <thead>
             <tr>
               <th className="w-8"></th>
-              <th>#</th>
+              {/* <th>#</th> */}
               <th>Escuela</th>
               <th>Menú</th>
               <th>Postre</th>
@@ -138,104 +183,174 @@ export function ConducesPage() {
           </thead>
           <tbody>
             {isLoading ? (
-              <tr><td colSpan={11} className="text-center py-10">Cargando...</td></tr>
+              <tr>
+                <td colSpan={11} className="text-center py-10">
+                  Cargando...
+                </td>
+              </tr>
             ) : list.length === 0 ? (
               <tr>
                 <td colSpan={11} className="text-center py-12">
-                  <Shield size={28} className="mx-auto mb-2" style={{ color: 'var(--text-muted)' }} />
-                  <p style={{ color: 'var(--text-muted)' }}>No hay conduces registrados</p>
+                  <Shield
+                    size={28}
+                    className="mx-auto mb-2"
+                    style={{ color: "var(--text-muted)" }}
+                  />
+                  <p style={{ color: "var(--text-muted)" }}>
+                    No hay conduces registrados
+                  </p>
                 </td>
               </tr>
-            ) : list.map((c) => {
-              const abierto = expandido === c.conduceId;
-              const detalles = c.detalles ?? [];
-              return (
-                <Fragment key={c.conduceId}>
-                  <tr>
-                    <td>
-                      <button
-                        type="button"
-                        onClick={() => setExpandido(abierto ? null : c.conduceId)}
-                        className="btn-ghost btn-icon btn-sm"
-                        title={abierto ? 'Ocultar detalles' : 'Ver detalles'}
-                      >
-                        {abierto ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                      </button>
-                    </td>
-                    <td>
+            ) : (
+              list.map((c) => {
+                const abierto = expandido === c.conduceId;
+                const detalles = c.detalles ?? [];
+                return (
+                  <Fragment key={c.conduceId}>
+                    <tr>
+                      <td>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandido(abierto ? null : c.conduceId)
+                          }
+                          className="btn-ghost btn-icon btn-sm"
+                          title={abierto ? "Ocultar detalles" : "Ver detalles"}
+                        >
+                          {abierto ? (
+                            <ChevronDown size={14} />
+                          ) : (
+                            <ChevronRight size={14} />
+                          )}
+                        </button>
+                      </td>
+                      {/* <td>
                       <div className="flex items-center gap-2.5">
                         <div className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0" style={{ backgroundColor: 'var(--bg-tertiary)' }}>
                           <BusFront size={14} style={{ color: 'var(--brand)' }} />
                         </div>
                         <span className="font-semibold text-sm">{c.numeroConduce ?? '—'}</span>
                       </div>
-                    </td>
-                    <td className="text-sm">{c.escuelaNombre || '—'}</td>
-                    <td className="text-sm">{c.menuComidaNombre || '—'}</td>
-                    <td className="text-sm">{c.postreNombre || '—'}</td>
-                    <td className="text-sm">{fmtFecha(c.fecha)}</td>
-                    <td className="text-sm">{c.servicio || '—'}</td>
-                    <td className="text-right text-sm tabular-nums">{c.porciones ?? 0}</td>
-                    <td className="text-right font-semibold text-sm tabular-nums">{fmt(c.monto)}</td>
-                    <td>
-                      <span className={estadoConduceBadge(c.estado)}>{estadoConduceLabel(c.estado)}</span>
-                    </td>
-                    <td>
-                      <div className="flex gap-1">
-                        {puedeEditar && (
-                          <button onClick={() => setModal({ tipo: 'editar', conduce: c })} className="btn-ghost btn-icon btn-sm" title="Editar"><Edit2 size={14} /></button>
-                        )}
-                        {puedeEliminar && (
-                          <button onClick={() => setDeleteTarget(c)} className="btn-ghost btn-icon btn-sm text-red-500" title="Eliminar"><Trash2 size={14} /></button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-
-                  {abierto && (
-                    <tr>
-                      <td colSpan={11} style={{ backgroundColor: 'var(--bg-secondary)' }}>
-                        {detalles.length === 0 ? (
-                          <p className="text-sm py-2" style={{ color: 'var(--text-muted)' }}>
-                            Este conduce no tiene recetas detalladas.
-                          </p>
-                        ) : (
-                          <div className="py-2 space-y-2">
-                            <p className="text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
-                              Detalles del conduce {c.numeroConduce ?? ''} · Usuario: {c.usuarioNombre || '—'}
-                            </p>
-                            <table className="tbl">
-                              <thead>
-                                <tr>
-                                  <th>Receta</th>
-                                  <th className="text-right">Porciones</th>
-                                  <th className="text-right">Precio unit.</th>
-                                  <th className="text-right">Costo unit.</th>
-                                  <th className="text-right">Subtotal</th>
-                                  <th>Observaciones</th>
-                                </tr>
-                              </thead>
-                              <tbody>
-                                {detalles.map((d) => (
-                                  <tr key={d.conduceDetalleId}>
-                                    <td className="text-sm">{d.recetaNombre || '—'}</td>
-                                    <td className="text-right text-sm tabular-nums">{d.porciones}</td>
-                                    <td className="text-right text-sm tabular-nums">{fmt(d.precioUnitario)}</td>
-                                    <td className="text-right text-sm tabular-nums">{fmt(d.costoUnitario)}</td>
-                                    <td className="text-right text-sm tabular-nums font-semibold">{fmt(d.subTotal)}</td>
-                                    <td className="text-sm">{d.observaciones || '—'}</td>
-                                  </tr>
-                                ))}
-                              </tbody>
-                            </table>
-                          </div>
-                        )}
+                    </td> */}
+                      <td className="text-sm text-start">
+                        {c.escuelaNombre || "—"}
+                      </td>
+                      <td className="text-sm text-start">
+                        {c.menuComidaNombre || "—"}
+                      </td>
+                      <td className="text-sm text-start">
+                        {c.postreNombre || "—"}
+                      </td>
+                      <td className="text-sm text-start">
+                        {fmtFecha(c.fecha)}
+                      </td>
+                      <td className="text-sm text-start">
+                        {c.servicio || "—"}
+                      </td>
+                      <td className="text-right text-sm tabular-nums text-start">
+                        {c.porciones ?? 0}
+                      </td>
+                      <td className="text-right font-semibold text-sm tabular-nums text-start">
+                        {fmt(c.monto)}
+                      </td>
+                      <td>
+                        <span className={estadoConduceBadge(c.estado)}>
+                          {estadoConduceLabel(c.estado)}
+                        </span>
+                      </td>
+                      <td>
+                        <div className="flex gap-1">
+                          {puedeEditar && (
+                            <button
+                              onClick={() =>
+                                setModal({ tipo: "editar", conduce: c })
+                              }
+                              className="btn-ghost btn-icon btn-sm"
+                              title="Editar"
+                            >
+                              <Edit2 size={14} />
+                            </button>
+                          )}
+                          {puedeEliminar && (
+                            <button
+                              onClick={() => setDeleteTarget(c)}
+                              className="btn-ghost btn-icon btn-sm text-red-500"
+                              title="Eliminar"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
-                  )}
-                </Fragment>
-              );
-            })}
+
+                    {abierto && (
+                      <tr>
+                        <td
+                          colSpan={11}
+                          style={{ backgroundColor: "var(--bg-secondary)" }}
+                        >
+                          {detalles.length === 0 ? (
+                            <p
+                              className="text-sm py-2"
+                              style={{ color: "var(--text-muted)" }}
+                            >
+                              Este conduce no tiene recetas detalladas.
+                            </p>
+                          ) : (
+                            <div className="py-2 space-y-2">
+                              <p
+                                className="text-xs font-bold uppercase tracking-wider"
+                                style={{ color: "var(--text-muted)" }}
+                              >
+                                Detalles del conduce {c.numeroConduce ?? ""} ·
+                                Usuario: {c.usuarioNombre || "—"}
+                              </p>
+                              <table className="tbl">
+                                <thead>
+                                  <tr>
+                                    <th>Receta</th>
+                                    <th className="text-right">Porciones</th>
+                                    <th className="text-right">Precio unit.</th>
+                                    <th className="text-right">Costo unit.</th>
+                                    <th className="text-right">Subtotal</th>
+                                    <th>Observaciones</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {detalles.map((d) => (
+                                    <tr key={d.conduceDetalleId}>
+                                      <td className="text-sm">
+                                        {d.recetaNombre || "—"}
+                                      </td>
+                                      <td className="text-right text-sm tabular-nums text-start">
+                                        {d.porciones}
+                                      </td>
+                                      <td className="text-right text-sm tabular-nums text-start">
+                                        {fmt(d.precioUnitario)}
+                                      </td>
+                                      <td className="text-right text-sm tabular-nums text-start">
+                                        {fmt(d.costoUnitario)}
+                                      </td>
+                                      <td className="text-right text-sm tabular-nums font-semibold text-start">
+                                        {fmt(d.subTotal)}
+                                      </td>
+                                      <td className="text-sm text-start">
+                                        {d.observaciones || "—"}
+                                      </td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                );
+              })
+            )}
           </tbody>
         </table>
       </div>
@@ -243,16 +358,19 @@ export function ConducesPage() {
       <ConfirmDialog
         isOpen={deleteTarget !== null}
         onClose={() => setDeleteTarget(null)}
-        onConfirm={() => { remove.mutate(deleteTarget.conduceId); setDeleteTarget(null); }}
+        onConfirm={() => {
+          remove.mutate(deleteTarget.conduceId);
+          setDeleteTarget(null);
+        }}
         title="Eliminar conduce"
-        message={`¿Eliminar el conduce ${deleteTarget?.numeroConduce ?? ''}? Esta acción no se puede deshacer.`}
+        message={`¿Eliminar el conduce ${deleteTarget?.numeroConduce ?? ""}? Esta acción no se puede deshacer.`}
         confirmText="Eliminar"
         cancelText="Cancelar"
       />
 
-      {(modal?.tipo === 'nuevo' || modal?.tipo === 'editar') && (
+      {(modal?.tipo === "nuevo" || modal?.tipo === "editar") && (
         <ConduceModal
-          conduce={modal.tipo === 'editar' ? modal.conduce : null}
+          conduce={modal.tipo === "editar" ? modal.conduce : null}
           escuelas={escuelas}
           menu={menu}
           postres={postres}
@@ -260,13 +378,15 @@ export function ConducesPage() {
           puedeEditarDetalles={puedeVerRecetas}
           onClose={() => setModal(null)}
           busy={create.isPending || update.isPending}
-          onSave={(d) => (modal.tipo === 'editar'
-            ? update.mutate({ conduceId: modal.conduce.conduceId, data: d })
-            : create.mutate(d))}
+          onSave={(d) =>
+            modal.tipo === "editar"
+              ? update.mutate({ conduceId: modal.conduce.conduceId, data: d })
+              : create.mutate(d)
+          }
         />
       )}
 
-      {modal?.tipo === 'jornada' && (
+      {modal?.tipo === "jornada" && (
         <JornadaModal
           escuelas={escuelas}
           menu={menu}

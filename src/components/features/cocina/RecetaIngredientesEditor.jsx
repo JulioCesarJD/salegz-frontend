@@ -1,7 +1,21 @@
-import { Plus, Trash2 } from 'lucide-react';
-import { fmt } from '../../../utils/format';
+import { Plus, Trash2 } from "lucide-react";
+import { fmt } from "../../../utils/format";
 
-const emptyRow = () => ({ productoId: '', cantidad: 1, unidadMedida: '' });
+const UNIDAD_FIJA = "unidad";
+
+const emptyRow = () => ({
+  productoId: "",
+  cantidad: 1,
+  unidadMedida: UNIDAD_FIJA,
+});
+
+// Solo dígitos y un separador decimal
+const soloNumero = (v) => {
+  const s = String(v ?? "").replace(",", ".");
+  if (s === "") return "";
+  if (!/^\d*\.?\d*$/.test(s)) return null;
+  return s;
+};
 
 /**
  * Editor inline de ingredientes de una receta.
@@ -14,7 +28,9 @@ export function RecetaIngredientesEditor({
   puedeEditar = true,
 }) {
   const update = (index, patch) =>
-    setIngredientes((prev) => prev.map((i, idx) => (idx === index ? { ...i, ...patch } : i)));
+    setIngredientes((prev) =>
+      prev.map((i, idx) => (idx === index ? { ...i, ...patch } : i)),
+    );
 
   const add = () => setIngredientes((prev) => [...prev, emptyRow()]);
 
@@ -33,32 +49,41 @@ export function RecetaIngredientesEditor({
       </div>
 
       {!puedeEditar && (
-        <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+        <p className="text-xs" style={{ color: "var(--text-muted)" }}>
           Necesitas el permiso Productos.Ver para seleccionar ingredientes.
         </p>
       )}
 
-      <div className="overflow-x-auto rounded-lg border" style={{ borderColor: 'var(--border)' }}>
+      <div
+        className="overflow-x-auto rounded-lg border"
+        style={{ borderColor: "var(--border)" }}
+      >
         <table className="tbl">
           <thead>
             <tr>
               <th>Producto</th>
               <th className="w-28 text-right">Cantidad</th>
-              <th className="w-28">Unidad</th>
-              <th className="w-32 text-right">Costo ref.</th>
+              {/* <th className="w-28">Unidad</th> */}
+              {/* <th className="w-32 text-right">Costo ref.</th> */}
               <th className="w-10"></th>
             </tr>
           </thead>
           <tbody>
             {ingredientes.length === 0 ? (
               <tr>
-                <td colSpan={5} className="text-center text-sm py-4" style={{ color: 'var(--text-muted)' }}>
+                <td
+                  colSpan={5}
+                  className="text-center text-sm py-4"
+                  style={{ color: "var(--text-muted)" }}
+                >
                   Sin ingredientes. La receta puede guardarse sin detalles.
                 </td>
               </tr>
             ) : (
               ingredientes.map((ing, i) => {
-                const producto = productos.find((p) => p.productoId === Number(ing.productoId));
+                const producto = productos.find(
+                  (p) => p.productoId === Number(ing.productoId),
+                );
                 return (
                   <tr key={i}>
                     <td>
@@ -66,7 +91,9 @@ export function RecetaIngredientesEditor({
                         className="input"
                         value={ing.productoId}
                         disabled={!puedeEditar}
-                        onChange={(e) => update(i, { productoId: e.target.value })}
+                        onChange={(e) =>
+                          update(i, { productoId: e.target.value })
+                        }
                       >
                         <option value="">Seleccione...</option>
                         {productos.map((p) => (
@@ -78,27 +105,35 @@ export function RecetaIngredientesEditor({
                     </td>
                     <td>
                       <input
-                        type="number"
-                        min="0"
-                        step="0.01"
+                        type="text"
+                        inputMode="decimal"
                         className="input text-right"
-                        value={ing.cantidad ?? ''}
+                        value={ing.cantidad ?? ""}
                         disabled={!puedeEditar}
-                        onChange={(e) => update(i, { cantidad: e.target.value })}
+                        onChange={(e) => {
+                          const limpio = soloNumero(e.target.value);
+                          if (limpio === null) return;
+                          update(i, { cantidad: limpio });
+                        }}
+                        onBlur={(e) => {
+                          const n = Number(
+                            String(e.target.value).replace(",", "."),
+                          );
+                          update(i, { cantidad: Number.isFinite(n) ? n : 0 });
+                        }}
                       />
                     </td>
-                    <td>
+                    {/* <td>
                       <input
-                        className="input"
-                        placeholder="lb, u..."
-                        value={ing.unidadMedida ?? ''}
-                        disabled={!puedeEditar}
-                        onChange={(e) => update(i, { unidadMedida: e.target.value })}
+                        className="input bg-gray-100"
+                        value={UNIDAD_FIJA}
+                        disabled
+                        readOnly
                       />
-                    </td>
-                    <td className="text-right text-sm tabular-nums">
-                      {producto ? fmt(producto.costo) : '—'}
-                    </td>
+                    </td> */}
+                    {/* <td className="text-right text-sm tabular-nums">
+                      {producto ? fmt(producto.costo) : "—"}
+                    </td> */}
                     <td>
                       {puedeEditar && (
                         <button

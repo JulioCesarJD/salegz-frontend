@@ -124,12 +124,12 @@ const NAV_ITEMS = [
     icon: UserCircle,
     permission: "Escuelas.Ver",
   },
-  {
-    to: "/menu-comida",
-    label: "Menú Comida",
-    icon: Utensils,
-    permission: "MenuComida.Ver",
-  },
+  // {
+  //   to: "/menu-comida",
+  //   label: "Menú Comida",
+  //   icon: Utensils,
+  //   permission: "MenuComida.Ver",
+  // },
   {
     to: "/recetas",
     label: "Recetas",
