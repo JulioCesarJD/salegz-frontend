@@ -125,7 +125,6 @@
   .page-sub     { @apply text-sm mt-0.5; color: var(--text-muted); }
 
   /* Modal overlay */
-  /* Modal overlay */
 .modal-overlay {
   @apply fixed flex items-center justify-center p-4;
   top: 0;

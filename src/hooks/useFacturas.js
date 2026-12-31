@@ -114,21 +114,27 @@ export const useActualizarFactura = (onSuccessCallback) => {
     mutationFn: ({ facturaId, data }) =>
       facturasService.actualizarFactura(facturaId, data),
 
-    onSuccess: (res, variables) => {
-      qc.invalidateQueries({ queryKey: ['facturas'] });
-      qc.invalidateQueries({ queryKey: ['factura', variables.facturaId] });
-      qc.invalidateQueries({ queryKey: ['productos-search'] }); // el stock pudo cambiar
+    onSuccess: async (res, variables) => {
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ['facturas'] }),
+        qc.invalidateQueries({
+          queryKey: ['factura', variables.facturaId],
+        }),
+        qc.invalidateQueries({ queryKey: ['productos-search'] }),
+      ]);
+
       toast.success('Factura actualizada');
       onSuccessCallback?.(res, variables);
     },
 
-    onError: (e) =>
+    onError: (e) => {
       toast.error(
         e.response?.data?.message ||
         e.response?.data?.title ||
         'Error al actualizar factura'
-      ),
-  }); 
+      );
+    },
+  });
 };
 
 // ACTUALIZACION DE ESTADOS DE COMPROBANTES ELECTRÓNICOS (DGII)

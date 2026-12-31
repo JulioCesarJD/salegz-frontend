@@ -31,14 +31,12 @@ const toNumber = (v) => {
   return Number.isFinite(n) ? n : 0;
 };
 
-// Nombre de receta (soporta descripcion o nombre)
-// const recetaNombre = (r) => r?.descripcion ?? r?.nombre ?? "";
-const recetaNombre = (r) => r?.nombre ?? "";
+// Nombre de receta
+const recetaNombre = (r) => r?.nombre ?? r?.descripcion ?? "";
 
 export function ConduceModal({
   conduce,
   escuelas = [],
-  menu = [],
   postres = [],
   recetas = [],
   puedeEditarDetalles = true,
@@ -51,7 +49,7 @@ export function ConduceModal({
       ? {
           usuarioId: conduce.usuarioId ?? "",
           escuelaId: conduce.escuelaId ?? "",
-          menuComidaId: conduce.menuComidaId ?? "",
+          recetaId: conduce.recetaId ?? "",
           postreId: conduce.postreId ?? "",
           servicio: "Almuerzo",
           porciones: String(conduce.porciones ?? 0),
@@ -64,7 +62,7 @@ export function ConduceModal({
       : {
           usuarioId: "",
           escuelaId: "",
-          menuComidaId: "",
+          recetaId: "",
           postreId: "",
           servicio: "",
           porciones: "0",
@@ -81,25 +79,20 @@ export function ConduceModal({
   );
   const [error, setError] = useState("");
 
-  const porciones = watch("porciones");
-  const menuComidaId = watch("menuComidaId");
+  const recetaId = watch("recetaId");
 
-  // Al seleccionar un menú, cargar su receta en detalles (una sola fila)
+  // Al seleccionar una receta principal, cargar su fila en detalles si no existe
   useEffect(() => {
-    if (!menuComidaId) return;
-    const receta = recetas.find(
-      (r) => Number(r.recetaId) === Number(menuComidaId),
-    );
+    if (!recetaId) return;
+    const receta = recetas.find((r) => Number(r.recetaId) === Number(recetaId));
     if (!receta) return;
 
     setDetalles((prev) => {
-      // Si ya existe la fila con esta receta, no tocar (conserva porciones/precio)
       const existente = prev.find(
         (d) => Number(d.recetaId) === Number(receta.recetaId),
       );
       if (existente) return prev;
 
-      // Reemplazar por una sola fila con la receta del menú
       return [
         {
           recetaId: receta.recetaId,
@@ -108,9 +101,10 @@ export function ConduceModal({
           costoUnitario: receta.costo ?? 0,
           observaciones: "",
         },
+        ...prev,
       ];
     });
-  }, [menuComidaId, recetas]);
+  }, [recetaId, recetas]);
 
   const onNumericChange = (e, field) => {
     const limpio = soloNumero(e.target.value);
@@ -127,13 +121,24 @@ export function ConduceModal({
       return;
     }
     setError("");
+
+    // Si el usuario no eligió receta principal, usar la primera del detalle
+    const recetaPrincipal =
+      numOrNull(d.recetaId) ?? (filas[0] ? Number(filas[0].recetaId) : null);
+
+    // Sumar porciones de los detalles si el campo vino en 0
+    const porcionesTotal =
+      toNumber(d.porciones) > 0
+        ? toNumber(d.porciones)
+        : filas.reduce((acc, x) => acc + (Number(x.porciones) || 0), 0);
+
     onSave({
       usuarioId: numOrNull(d.usuarioId),
       escuelaId: numOrNull(d.escuelaId),
-      menuComidaId: numOrNull(d.menuComidaId),
+      recetaId: recetaPrincipal,
       postreId: numOrNull(d.postreId),
       servicio: "Almuerzo",
-      porciones: toNumber(d.porciones),
+      porciones: porcionesTotal,
       fecha: d.fecha || null,
       observaciones: d.observaciones || null,
       edicionReceta: d.edicionReceta || null,
@@ -226,8 +231,8 @@ export function ConduceModal({
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
-              <label className="label">Menú</label>
-              <select className="input" {...register("menuComidaId")}>
+              <label className="label">Receta</label>
+              <select className="input" {...register("recetaId")}>
                 <option value="">Seleccione...</option>
                 {recetas.map((r) => (
                   <option key={r.recetaId} value={r.recetaId}>
@@ -256,7 +261,7 @@ export function ConduceModal({
             setDetalles={setDetalles}
             recetas={recetas}
             puedeEditar={puedeEditarDetalles}
-            modoMenu={true}
+            modoMenu={false}
           />
 
           <details

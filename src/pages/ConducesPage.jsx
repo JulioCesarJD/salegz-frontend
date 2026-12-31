@@ -6,7 +6,6 @@ import {
   Shield,
   Trash2,
   CalendarCheck,
-  BusFront,
   ChevronDown,
   ChevronRight,
 } from "lucide-react";
@@ -20,7 +19,6 @@ import {
   useGenerarJornada,
 } from "../hooks/useConduces";
 import { useEscuelas } from "../hooks/useEscuelas";
-import { useMenuComida } from "../hooks/useMenuComida";
 import { usePostres } from "../hooks/usePostres";
 import { useRecetas } from "../hooks/useRecetas";
 import {
@@ -35,6 +33,41 @@ import { fmt } from "../utils/format";
 
 const fmtFecha = (value) =>
   value ? new Date(value).toLocaleDateString("es-DO") : "—";
+
+// Busca la receta en el catálogo por id
+const findReceta = (recetas, id) =>
+  recetas.find((r) => Number(r.recetaId) === Number(id));
+
+// Nombre de la receta principal del conduce
+// Nombre de la receta principal del conduce (con fallback a detalles)
+const recetaNombreConduce = (c, recetas) => {
+  if (c.recetaNombre) return c.recetaNombre;
+  const r = findReceta(recetas, c.recetaId);
+  if (r?.nombre) return r.nombre;
+
+  // Fallback: primera receta de los detalles
+  const det = (c.detalles ?? []).find((d) => d.recetaId);
+  if (det) {
+    const rDet = findReceta(recetas, det.recetaId);
+    return rDet?.nombre || det.recetaNombre || "—";
+  }
+  return "—";
+};
+
+// Porciones del conduce (con fallback a suma de detalles)
+const porcionesConduce = (c) => {
+  const p = Number(c.porciones) || 0;
+  if (p > 0) return p;
+  return (c.detalles ?? []).reduce(
+    (acc, d) => acc + (Number(d.porciones) || 0),
+    0,
+  );
+};
+// Descripción de una receta (para los detalles)
+const recetaDescripcionDetalle = (d, recetas) => {
+  const r = findReceta(recetas, d.recetaId);
+  return r?.descripcion || d.recetaNombre || "—";
+};
 
 export function ConducesPage() {
   const { puedeVer, tienePermiso } = usePermiso();
@@ -58,10 +91,6 @@ export function ConducesPage() {
   const { data: escuelas = [] } = useEscuelas(
     { pageSize: 200 },
     { enabled: puedeAcceder && puedeVer(P.Escuelas.Ver) },
-  );
-  const { data: menu = [] } = useMenuComida(
-    { pageSize: 200 },
-    { enabled: puedeAcceder && puedeVer(P.MenuComida.Ver) },
   );
   const { data: postres = [] } = usePostres(
     { pageSize: 200 },
@@ -97,11 +126,12 @@ export function ConducesPage() {
 
   const list = conduces.filter((c) => {
     const q = search.toLowerCase();
+    const nombreReceta = recetaNombreConduce(c, recetas);
     const matchQ =
       !q ||
       String(c.numeroConduce ?? "").includes(q) ||
       (c.escuelaNombre || "").toLowerCase().includes(q) ||
-      (c.menuComidaNombre || "").toLowerCase().includes(q) ||
+      (nombreReceta || "").toLowerCase().includes(q) ||
       (c.postreNombre || "").toLowerCase().includes(q) ||
       (c.servicio || "").toLowerCase().includes(q);
     const matchEstado =
@@ -145,7 +175,7 @@ export function ConducesPage() {
           />
           <input
             className="input pl-8"
-            placeholder="Buscar # conduce, escuela, menú, postre..."
+            placeholder="Buscar # conduce, escuela, receta, postre..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
@@ -169,9 +199,9 @@ export function ConducesPage() {
           <thead>
             <tr>
               <th className="w-8"></th>
-              {/* <th>#</th> */}
+              <th># Conduce</th>
               <th>Escuela</th>
-              <th>Menú</th>
+              <th>Receta</th>
               <th>Postre</th>
               <th>Fecha</th>
               <th>Servicio</th>
@@ -184,13 +214,13 @@ export function ConducesPage() {
           <tbody>
             {isLoading ? (
               <tr>
-                <td colSpan={11} className="text-center py-10">
+                <td colSpan={10} className="text-center py-10">
                   Cargando...
                 </td>
               </tr>
             ) : list.length === 0 ? (
               <tr>
-                <td colSpan={11} className="text-center py-12">
+                <td colSpan={10} className="text-center py-12">
                   <Shield
                     size={28}
                     className="mx-auto mb-2"
@@ -224,19 +254,15 @@ export function ConducesPage() {
                           )}
                         </button>
                       </td>
-                      {/* <td>
-                      <div className="flex items-center gap-2.5">
-                        <div className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0" style={{ backgroundColor: 'var(--bg-tertiary)' }}>
-                          <BusFront size={14} style={{ color: 'var(--brand)' }} />
-                        </div>
-                        <span className="font-semibold text-sm">{c.numeroConduce ?? '—'}</span>
-                      </div>
-                    </td> */}
+                      <td className="text-sm text-start">
+                        {c.conduceId || "—"}
+                      </td>
                       <td className="text-sm text-start">
                         {c.escuelaNombre || "—"}
                       </td>
+                      {/* Columna Receta: nombre de la receta principal */}
                       <td className="text-sm text-start">
-                        {c.menuComidaNombre || "—"}
+                        {recetaNombreConduce(c, recetas)}
                       </td>
                       <td className="text-sm text-start">
                         {c.postreNombre || "—"}
@@ -247,10 +273,10 @@ export function ConducesPage() {
                       <td className="text-sm text-start">
                         {c.servicio || "—"}
                       </td>
-                      <td className="text-right text-sm tabular-nums text-start">
-                        {c.porciones ?? 0}
+                      <td className=" text-sm tabular-nums">
+                        {porcionesConduce(c)}
                       </td>
-                      <td className="text-right font-semibold text-sm tabular-nums text-start">
+                      <td className=" font-semibold text-sm tabular-nums">
                         {fmt(c.monto)}
                       </td>
                       <td>
@@ -287,7 +313,7 @@ export function ConducesPage() {
                     {abierto && (
                       <tr>
                         <td
-                          colSpan={11}
+                          colSpan={10}
                           style={{ backgroundColor: "var(--bg-secondary)" }}
                         >
                           {detalles.length === 0 ? (
@@ -303,13 +329,12 @@ export function ConducesPage() {
                                 className="text-xs font-bold uppercase tracking-wider"
                                 style={{ color: "var(--text-muted)" }}
                               >
-                                Detalles del conduce {c.numeroConduce ?? ""} ·
-                                Usuario: {c.usuarioNombre || "—"}
+                                Detalles del conduce: {c.conduceId ?? ""}
                               </p>
                               <table className="tbl">
                                 <thead>
                                   <tr>
-                                    <th>Receta</th>
+                                    <th>Descripción</th>
                                     <th className="text-right">Porciones</th>
                                     <th className="text-right">Precio unit.</th>
                                     <th className="text-right">Costo unit.</th>
@@ -320,19 +345,20 @@ export function ConducesPage() {
                                 <tbody>
                                   {detalles.map((d) => (
                                     <tr key={d.conduceDetalleId}>
-                                      <td className="text-sm">
-                                        {d.recetaNombre || "—"}
+                                      {/* Descripción de la receta desde el catálogo */}
+                                      <td className="text-sm text-start">
+                                        {recetaDescripcionDetalle(d, recetas)}
                                       </td>
-                                      <td className="text-right text-sm tabular-nums text-start">
+                                      <td className="text-sm tabular-nums text-start">
                                         {d.porciones}
                                       </td>
-                                      <td className="text-right text-sm tabular-nums text-start">
+                                      <td className=" text-sm tabular-nums text-start">
                                         {fmt(d.precioUnitario)}
                                       </td>
-                                      <td className="text-right text-sm tabular-nums text-start">
+                                      <td className=" text-sm tabular-nums text-start">
                                         {fmt(d.costoUnitario)}
                                       </td>
-                                      <td className="text-right text-sm tabular-nums font-semibold text-start">
+                                      <td className=" text-sm text-start tabular-nums font-semibold">
                                         {fmt(d.subTotal)}
                                       </td>
                                       <td className="text-sm text-start">
@@ -372,9 +398,8 @@ export function ConducesPage() {
         <ConduceModal
           conduce={modal.tipo === "editar" ? modal.conduce : null}
           escuelas={escuelas}
-          menu={menu}
-          postres={postres}
           recetas={recetas}
+          postres={postres}
           puedeEditarDetalles={puedeVerRecetas}
           onClose={() => setModal(null)}
           busy={create.isPending || update.isPending}
@@ -389,7 +414,7 @@ export function ConducesPage() {
       {modal?.tipo === "jornada" && (
         <JornadaModal
           escuelas={escuelas}
-          menu={menu}
+          recetas={recetas}
           postres={postres}
           onClose={() => setModal(null)}
           busy={jornada.isPending}

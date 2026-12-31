@@ -61,4 +61,30 @@ export const createNotaCredito = async (request) => {
   return data;
 };
 
+
+/**
+ * PUT /api/notas-credito/{id}
+ */
+export const actualizarNotaCredito = async (notaCreditoId, request) => {
+  const payload = {
+    codigoModificacion: Number(request.codigoModificacion),
+    razonModificacion: String(
+      request.razonModificacion ?? "",
+    ).trim(),
+    detalles: (request.detalles ?? []).map((detalle) => ({
+      facturaDetalleId: Number(detalle.facturaDetalleId),
+      cantidad: Number(detalle.cantidad),
+    })),
+  };
+
+  const { data } = await api.put(
+    `${BASE}/${notaCreditoId}`,
+    payload,
+  );
+
+  return data;
+};
+
+
+
 export { BASE as NOTA_CREDITO_ENDPOINTS_BASE };

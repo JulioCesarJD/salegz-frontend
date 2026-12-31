@@ -3,11 +3,11 @@
 // ======================================================
 
 export const TIPO_COMPROBANTE_API = {
-  E31: 1, // Factura de Crédito Fiscal
-  E32: 2, // Factura de Consumo
-  E34: 3, // Nota de Crédito
-  E44: 4, // Régimen Especial
-  E45: 5, // Gubernamental
+  E31: 1,
+  E32: 2,
+  E44: 3,
+  E45: 4,
+  E34: 5,
 };
 
 export const TIPO_COMPROBANTE = [
@@ -30,19 +30,10 @@ export const TIPO_COMPROBANTE = [
     requiereNcfModificado: false,
   },
   {
-    codigo: "E34",
-    nombre: "Nota de Crédito",
-    value: "E34",
-    valor: 3,
-    label: "Nota de Crédito",
-    requiereRNC: true,
-    requiereNcfModificado: true,
-  },
-  {
     codigo: "E44",
     nombre: "Régimen Especial",
     value: "E44",
-    valor: 4,
+    valor: 3,
     label: "Régimen Especial",
     requiereRNC: true,
     requiereNcfModificado: false,
@@ -51,13 +42,21 @@ export const TIPO_COMPROBANTE = [
     codigo: "E45",
     nombre: "Gubernamental",
     value: "E45",
-    valor: 5,
+    valor: 4,
     label: "Gubernamental",
     requiereRNC: true,
     requiereNcfModificado: false,
   },
+  {
+    codigo: "E34",
+    nombre: "Nota de Crédito",
+    value: "E34",
+    valor: 5,
+    label: "Nota de Crédito",
+    requiereRNC: true,
+    requiereNcfModificado: true,
+  },
 ];
-
 // ======================================================
 // CÓDIGOS DE MODIFICACIÓN — Nota de Crédito (E34)
 // ======================================================

@@ -1,8 +1,16 @@
 import { useState } from "react";
-import { XCircle, Loader2, Eye, Printer, AlertTriangle } from "lucide-react";
+import {
+  XCircle,
+  Loader2,
+  Eye,
+  Printer,
+  AlertTriangle,
+  Pencil,
+} from "lucide-react";
+import { useNavigate } from "react-router-dom";
 
 import { useNotasCredito, useNotaCredito } from "../hooks/useNotasCredito";
-import NuevaNotaCreditoModal from "../components/features/notaCredito/NuevaNotaCreditoModal";
+// import NuevaNotaCreditoModal from "../components/features/notaCredito/NuevaNotaCreditoModal";
 
 const fmt = (value) =>
   new Intl.NumberFormat("es-DO", {
@@ -72,8 +80,15 @@ const capitalizar = (texto) => {
   return str.charAt(0).toUpperCase() + str.slice(1).toLowerCase();
 };
 
+const puedeEditarNota = (nota) => {
+  const estado = normalizarEstado(nota.estadoComprobante);
+
+  return ["BORRADOR", "RECHAZADO"].includes(estado);
+};
+
 export function NotasCreditoPage() {
-  const [mostrarModalNueva, setMostrarModalNueva] = useState(false);
+  // const [mostrarModalNueva, setMostrarModalNueva] = useState(false);
+  const navigate = useNavigate();
   const [notaSeleccionadaId, setNotaSeleccionadaId] = useState(null);
 
   const {
@@ -118,9 +133,18 @@ export function NotasCreditoPage() {
           </p>
         </div>
 
-        <button
+        {/* <button
           type="button"
           onClick={() => setMostrarModalNueva(true)}
+          className="btn-primary w-full sm:w-auto"
+        >
+          <span className="mr-2">+</span>
+          Nueva Nota de Crédito
+        </button> */}
+
+        <button
+          type="button"
+          onClick={() => navigate("/notas-credito/nueva")}
           className="btn-primary w-full sm:w-auto"
         >
           <span className="mr-2">+</span>
@@ -217,7 +241,7 @@ export function NotasCreditoPage() {
                       ? new Date(nota.fecha).toLocaleDateString("es-DO")
                       : "—"}
                   </td>
-                  <td>
+                  {/* <td>
                     <button
                       type="button"
                       className="btn-icon"
@@ -226,6 +250,35 @@ export function NotasCreditoPage() {
                     >
                       <Eye size={16} />
                     </button>
+                  </td> */}
+                  <td>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        className="btn-icon"
+                        title="Ver nota de crédito"
+                        onClick={() =>
+                          setNotaSeleccionadaId(nota.notaCreditoId)
+                        }
+                      >
+                        <Eye size={16} />
+                      </button>
+
+                      {puedeEditarNota(nota) && (
+                        <button
+                          type="button"
+                          className="btn-icon"
+                          title="Editar nota de crédito"
+                          onClick={() =>
+                            navigate(
+                              `/notas-credito/editar/${nota.notaCreditoId}`,
+                            )
+                          }
+                        >
+                          <Pencil size={16} />
+                        </button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))
@@ -234,9 +287,9 @@ export function NotasCreditoPage() {
         </table>
       </div>
 
-      {mostrarModalNueva && (
+      {/* {mostrarModalNueva && (
         <NuevaNotaCreditoModal onClose={() => setMostrarModalNueva(false)} />
-      )}
+      )} */}
 
       {notaSeleccionadaId !== null && (
         <div className="modal-overlay" onClick={cerrarDetalle}>

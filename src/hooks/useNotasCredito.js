@@ -65,4 +65,45 @@ export const useCreateNotaCredito = (onSuccessCallback) => {
       });
     },
   });
+
+  
+};
+
+export const updateNotaCredito = async (notaCreditoId, data) => {
+  const { data: response } = await api.put(
+    `/notas-credito/${notaCreditoId}`,
+    data
+  );
+  return response;
+}; 
+
+
+export const useActualizarNotaCredito = (onSuccessCallback) => {
+  const qc = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ notaCreditoId, data }) =>
+      notasCreditoService.updateNotaCredito(notaCreditoId, data),
+
+    onSuccess: async (data, variables) => {
+      await qc.invalidateQueries({ queryKey: ["notas-credito"] });
+      await qc.invalidateQueries({
+        queryKey: ["nota-credito", variables.notaCreditoId],
+      });
+
+      toast.success("Nota de crédito actualizada correctamente.");
+      onSuccessCallback?.(data);
+    },
+
+    onError: async (error) => {
+      await Swal.fire({
+        icon: "error",
+        title: "No se pudo actualizar la nota de crédito",
+        text: obtenerMensajeError(error),
+        confirmButtonText: "Entendido",
+        confirmButtonColor: "#16a34a",
+        allowOutsideClick: false,
+      });
+    },
+  });
 };

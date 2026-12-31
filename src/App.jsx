@@ -1,4 +1,4 @@
-// UBICACIÓN: src/App.jsx  (reemplaza el actual completo)
+ 
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "react-hot-toast";
@@ -41,6 +41,7 @@ import { PostresPage } from "./pages/PostresPage";
 import { ConducesPage } from "./pages/ConducesPage";
 import { NuevaFacturaPage } from "./pages/NuevaFacturaPage";
 import ComprobantesPage from "./pages/ComprobantesPage";
+import NuevaNotaCreditoPage from "./pages/NuevaNotaCreditoPage";
 
 const qc = new QueryClient({
   defaultOptions: { queries: { retry: 1, staleTime: 30_000 } },
@@ -173,6 +174,10 @@ export default function App() {
               }
             />
             <Route
+              path="/facturas/editar/:facturaId"
+              element={<NuevaFacturaPage />}
+            />
+            <Route
               path="cotizaciones"
               element={
                 <PermissionRoute permission="Cotizaciones.Ver">
@@ -253,6 +258,17 @@ export default function App() {
                 </PermissionRoute>
               }
             />
+            {/* <Route
+              path="notas-credito"
+              element={
+                <PermissionRoute permission="NotasCredito.Ver">
+                  <NotasCreditoPage />
+                </PermissionRoute>
+              }
+            /> */}
+
+
+            {/* LISTADO DE NOTAS DE CRÉDITO */}
             <Route
               path="notas-credito"
               element={
@@ -261,6 +277,23 @@ export default function App() {
                 </PermissionRoute>
               }
             />
+            <Route
+              path="notas-credito/nueva"
+              element={
+                <PermissionRoute permission="NotasCredito.Crear">
+                  <NuevaNotaCreditoPage />
+                </PermissionRoute>
+              }
+            />
+            <Route
+              path="notas-credito/editar/:notaCreditoId"
+              element={
+                <PermissionRoute permission="NotasCredito.Editar">
+                  <NuevaNotaCreditoPage />
+                </PermissionRoute>
+              }
+            />
+             
             <Route
               path="escuelas"
               element={
@@ -309,9 +342,7 @@ export default function App() {
                 </PermissionRoute>
               }
             />
-
             <Route path="/comprobantes" element={<ComprobantesPage />} />
-
             <Route
               path="fiscal"
               element={

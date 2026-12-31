@@ -12,6 +12,7 @@ import {
   Ban,
   CircleDollarSign,
   ExternalLink,
+  Pencil,
 } from "lucide-react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
@@ -20,14 +21,18 @@ import { useNavigate } from "react-router-dom";
 import { useAuthStore } from "../store/authStore";
 import { usePermiso } from "../hooks/usePermiso";
 import { isAdminUser } from "../utils/auth";
-import { useFacturas, useCancelarFactura } from "../hooks/useFacturas";
+import {
+  useFacturas,
+  useCancelarFactura,
+  useActualizarFactura,
+} from "../hooks/useFacturas";
 
 import { TIPO_COMPROBANTE, METODO_PAGO_UI } from "../constants/facturacion";
 
 import { fmt } from "../utils/format";
 import { localDate } from "../utils/date";
 import { FacturaDetalle } from "../components/features/facturas/FacturaDetalle";
-import { CobroModal } from "../components/features/facturas/CobroModal"; 
+import { CobroModal } from "../components/features/facturas/CobroModal";
 import { AdminPinModal } from "../components/features/AdminModal/Adminpinmodal";
 
 import * as commonService from "../services/commonService";
@@ -286,7 +291,6 @@ export function FacturasPage() {
   const cantidadEstado = (key) =>
     facturas.filter((f) => normalizarEstado(f.estado) === key).length;
 
-
   const handleImprimir = async (facturaId) => {
     try {
       const data = await facturasService.getFacturaById(facturaId);
@@ -319,7 +323,6 @@ export function FacturasPage() {
 
   return (
     <div className="space-y-5 px-4 sm:px-0">
-      
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h1 className="page-title">Facturas</h1>
@@ -726,6 +729,19 @@ export function FacturasPage() {
                           </a>
                         )}
 
+                        {isAdmin && estadoActual !== 0 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              navigate(`/facturas/editar/${f.facturaId}`)
+                            }
+                            className="btn-ghost btn-icon btn-sm text-amber-500"
+                            title="Editar factura"
+                          >
+                            <Pencil size={14} />
+                          </button>
+                        )}
+
                         {[1, 3].includes(estadoActual) && saldo > 0 && (
                           <button
                             onClick={() => setCobroFactura(f)}
@@ -755,7 +771,7 @@ export function FacturasPage() {
         </table>
       </div>
 
-      {/* MODALES */} 
+      {/* MODALES */}
       {modal?.ver && (
         <FacturaDetalle facturaId={modal.ver} onClose={() => setModal(null)} />
       )}

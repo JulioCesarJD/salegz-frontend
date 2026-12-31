@@ -71,28 +71,13 @@ export function FacturaDetalle({ facturaId, onClose }) {
     enabled: !!f?.clienteId,
   });
 
-  useEffect(() => {
-    if (cliente) console.log("Datos del cliente:", cliente);
-  }, [cliente]);
-
-  // ======================================================
-  // LOG DE DEPURACIÓN: mensajeDgii
-  // ======================================================
-  // useEffect(() => {
-  //   if (!f) return;
-  //   console.log("[FacturaDetalle] Factura #%s", f.facturaId);
-  //   console.log("  estadoComprobante:", f.estadoComprobante);
-  //   console.log("  urlDgii:", f.urlDgii);
-  //   console.log("  codigoSeguridad:", f.codigoSeguridad);
-  //   console.log("  fechaFirma:", f.fechaFirma);
-  //   console.log("  mensajeDgii:", f.mensajeDgii); // 👈 NUEVO
-  // }, [f]);
+ 
 
   const handlePrint = () => {
     if (f && empresa && control) printFactura(f, empresa, control);
   };
 
-  if (loadingF || loadingE)
+  if (loadingF || loadingE) {
     return (
       <div className="modal-overlay">
         <div className="modal-box max-w-2xl flex items-center justify-center py-12">
@@ -100,9 +85,23 @@ export function FacturaDetalle({ facturaId, onClose }) {
         </div>
       </div>
     );
+  }
+
+  if (!f) {
+    return (
+      <div className="modal-overlay">
+        <div className="modal-box max-w-2xl p-6">
+          <p>No se pudo cargar la factura.</p>
+          <button onClick={onClose} className="btn-secondary mt-4">
+            Cerrar
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   const estadoLabel = estadoKey(f?.estado);
-  const esCuentaAbierta = f?.estado === 3;
+  const esCuentaAbierta = Number(f?.estado) === 3;
   const comprobanteInfo = getComprobanteInfo(f);
   const esNotaCredito = comprobanteInfo?.codigo === "E34";
 
@@ -390,6 +389,7 @@ export function FacturaDetalle({ facturaId, onClose }) {
           <button onClick={onClose} className="btn-secondary flex-1">
             Cerrar
           </button>
+
           {esCuentaAbierta && (
             <button
               onClick={() => setEditando(true)}
@@ -398,6 +398,7 @@ export function FacturaDetalle({ facturaId, onClose }) {
               <Pencil size={15} /> Editar
             </button>
           )}
+          
           <button onClick={handlePrint} className="btn-primary flex-1">
             <Printer size={15} /> Imprimir
           </button>

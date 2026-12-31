@@ -15,7 +15,6 @@ const toNumber = (v) => {
   return Number.isFinite(n) ? n : 0;
 };
 
-// Descripción para la tabla de "Receta del conduce"
 const recetaDescripcion = (r) => r?.descripcion ?? r?.nombre ?? "";
 
 export function ConduceDetallesEditor({
@@ -23,7 +22,6 @@ export function ConduceDetallesEditor({
   setDetalles,
   recetas = [],
   puedeEditar = true,
-  modoMenu = false,
 }) {
   const update = (index, patch) =>
     setDetalles((prev) =>
@@ -38,8 +36,6 @@ export function ConduceDetallesEditor({
     if (limpio === null) return;
     update(index, { [field]: limpio });
   };
-
-  const puedeQuitar = puedeEditar && !modoMenu;
 
   return (
     <div className="space-y-2">
@@ -58,20 +54,18 @@ export function ConduceDetallesEditor({
               <th className="w-24 text-right">Porciones</th>
               <th className="w-28 text-right">Precio</th>
               <th className="w-28 text-right">Subtotal</th>
-              {puedeQuitar && <th className="w-10"></th>}
+              {puedeEditar && <th className="w-10"></th>}
             </tr>
           </thead>
           <tbody>
             {detalles.length === 0 ? (
               <tr>
                 <td
-                  colSpan={puedeQuitar ? 5 : 4}
+                  colSpan={puedeEditar ? 5 : 4}
                   className="text-center text-sm py-4"
                   style={{ color: "var(--text-muted)" }}
                 >
-                  {modoMenu
-                    ? "Selecciona un menú para cargar la receta."
-                    : "Sin recetas en el conduce."}
+                  Sin recetas en el conduce.
                 </td>
               </tr>
             ) : (
@@ -138,7 +132,7 @@ export function ConduceDetallesEditor({
                         readOnly
                       />
                     </td>
-                    {puedeQuitar && (
+                    {puedeEditar && (
                       <td>
                         <button
                           type="button"
