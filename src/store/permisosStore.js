@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { getStoredUser, PERMISSIONS_CHANGED_EVENT } from '../lib/tokenStorage'
+import { getStoredUser } from '../lib/tokenStorage'
 
 // Código especial: solo exige estar autenticado.
 export const AUTHENTICATED = '__auth__'
@@ -12,6 +12,7 @@ export const P = Object.freeze({
   Facturas: {
     Ver: 'Facturas.Ver',
     Crear: 'Facturas.Crear',
+    Editar: 'Facturas.Editar',
     Cancelar: 'Facturas.Cancelar',
     CobrarCredito: 'Facturas.CobrarCredito',
     VerCosto: 'Facturas.VerCosto',
@@ -56,7 +57,11 @@ export const P = Object.freeze({
     Eliminar: 'Categorias.Eliminar',
   },
   Empresas: { Ver: 'Empresas.Ver', Crear: 'Empresas.Crear', Editar: 'Empresas.Editar' },
-  NotasCredito: { Ver: 'NotasCredito.Ver', Crear: 'NotasCredito.Crear' },
+  NotasCredito: {
+    Ver: 'NotasCredito.Ver',
+    Crear: 'NotasCredito.Crear',
+    Editar: 'NotasCredito.Editar',
+  },
   Usuarios: {
     Ver: 'Usuarios.Ver',
     Crear: 'Usuarios.Crear',
@@ -115,6 +120,7 @@ export const LEGACY_PERMISSION_MAP = {
   // Facturas
   verFacturas: P.Facturas.Ver,
   crearFacturas: P.Facturas.Crear,
+  editarFacturas: P.Facturas.Editar,
   cancelarFacturas: P.Facturas.Cancelar,
   cobrarFacturas: P.Facturas.CobrarCredito,
   verCostoFacturas: P.Facturas.VerCosto,
@@ -176,6 +182,7 @@ export const LEGACY_PERMISSION_MAP = {
   // Notas de crédito
   verNotasCredito: P.NotasCredito.Ver,
   crearNotasCredito: P.NotasCredito.Crear,
+  editarNotasCredito: P.NotasCredito.Editar,
 
   // Usuarios y seguridad
   verUsuarios: P.Usuarios.Ver,
@@ -272,7 +279,14 @@ export const usePermisosStore = create((set, get) => ({
   loaded: !!initialUser,
   currentUserId: initialUser?.usuarioId ?? null,
 
-  /** Los permisos ya vienen en la respuesta de login / refresh. */
+  // ── Catálogo completo del backend ──────────────────────────────
+  catalogo: [], // [{ permisoId, codigo, modulo, descripcion }]
+  catalogoLoaded: false,
+
+  /**
+   * Los permisos ya vienen en la respuesta de login / refresh.
+   * Se llama desde App.jsx en un useEffect([user]).
+   */
   cargarPermisos: (user) => {
     if (!user) {
       set({
@@ -291,6 +305,25 @@ export const usePermisosStore = create((set, get) => ({
       loaded: true,
       currentUserId: user.usuarioId ?? null,
     })
+  },
+
+  /**
+   * Carga el catálogo completo desde el backend.
+   * Se llama desde useCatalogoCompleto (hook).
+   */
+  cargarCatalogo: (catalogo) => {
+    set({
+      catalogo: Array.isArray(catalogo) ? catalogo : [],
+      catalogoLoaded: true,
+    })
+  },
+
+  /** true si el código existe en el catálogo del backend. */
+  esCodigoValido: (codigo) => {
+    if (!codigo) return false
+    const { catalogo } = get()
+    if (catalogo.length === 0) return true // sin catálogo, no podemos validar
+    return catalogo.some((p) => p.codigo === codigo)
   },
 
   /**
@@ -318,5 +351,7 @@ export const usePermisosStore = create((set, get) => ({
       permisos: buildLegacyMap([]),
       loaded: false,
       currentUserId: null,
+      catalogo: [],
+      catalogoLoaded: false,
     }),
 }))

@@ -1,4 +1,5 @@
-import { usePermisosStore } from '../store/permisosStore'
+import { useCallback } from 'react'
+import { usePermisosStore, P, AUTHENTICATED } from '../store/permisosStore'
 import { useAuthStore } from '../store/authStore'
 import { isSuperAdmin, isAdminUser } from '../utils/auth'
 
@@ -8,25 +9,38 @@ import { isSuperAdmin, isAdminUser } from '../utils/auth'
  * Acepta también las claves legacy mientras termina la migración.
  */
 export function usePermiso() {
-  const { codigos, permisos, tienePermiso, loaded } = usePermisosStore()
+  const { codigos, permisos, tienePermiso, loaded, catalogo, catalogoLoaded } =
+    usePermisosStore()
   const { user } = useAuthStore()
 
   const isSuper = isSuperAdmin(user)
   const isAdmin = isAdminUser(user)
 
-  const check = (keyOrCode) => isSuper || tienePermiso(keyOrCode)
+  const check = useCallback(
+    (keyOrCode) => isSuper || tienePermiso(keyOrCode),
+    [isSuper, tienePermiso]
+  )
+
+  const puedeAcceder = useCallback(
+    (required) => {
+      const list = Array.isArray(required) ? required : [required]
+      return isSuper || list.every(check)
+    },
+    [isSuper, check]
+  )
 
   return {
     codigos,
     permisos,
     loaded,
+    catalogo,
+    catalogoLoaded,
     isAdmin,
     isSuper,
     tienePermiso: check,
     puedeVer: check,
-    puedeAcceder: (required) => {
-      const list = Array.isArray(required) ? required : [required]
-      return isSuper || list.every(check)
-    },
+    puedeAcceder,
   }
 }
+
+export { P, AUTHENTICATED }

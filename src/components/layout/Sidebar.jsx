@@ -20,21 +20,28 @@ import {
   UserCircle,
   Menu,
   X,
-  Utensils,
   CakeSlice,
   MapPin,
   ChefHat,
   CalendarDays,
   Hash,
+  Shield,
 } from "lucide-react";
 import clsx from "clsx";
+
 import { useAuthStore } from "../../store/authStore";
-import { usePermisosStore } from "../../store/permisosStore"; // ← ajusta la ruta/nombre a tu archivo real
+import { usePermiso, P } from "../../hooks/usePermiso";
 import { isAdminUser, isSuperAdmin } from "../../utils/auth";
 
-// permission: null  → solo requiere estar autenticado
-// permission: 'X.Y' → código de permiso de la API
-// adminOnly: true   → además exige ser admin/superadmin
+// ─────────────────────────────────────────────────────────────────
+// Definición declarativa del menú.
+//
+// - permission: código de la API (usa P.* para evitar typos)
+// - permission: null → solo requiere estar autenticado
+// - adminOnly: true → además exige ser admin/superadmin
+// - alwaysVisible: true → siempre visible (ej. NCF)
+// - end: true → NavLink activo solo en la ruta exacta
+// ─────────────────────────────────────────────────────────────────
 const NAV_ITEMS = [
   {
     to: "/dashboard",
@@ -46,134 +53,126 @@ const NAV_ITEMS = [
     to: "/facturas",
     label: "Facturas",
     icon: FileText,
-    permission: "Facturas.Ver",
-    end: true, // ← clave: solo activo en /facturas exacto
+    permission: P.Facturas.Ver,
+    end: true,
   },
   {
     to: "/facturas/nueva",
     label: "Crear Factura",
     icon: FilePlus,
-    permission: "Facturas.Crear", // o "Facturas.Ver" si no tienes ese permiso
+    permission: P.Facturas.Crear,
   },
   {
     to: "/notas-credito",
     label: "Notas Crédito",
     icon: FileText,
-    permission: "NotasCredito.Ver",
+    permission: P.NotasCredito.Ver,
   },
   {
     to: "/cotizaciones",
     label: "Cotizaciones",
     icon: ClipboardList,
-    permission: "Cotizaciones.Ver",
+    permission: P.Cotizaciones.Ver,
   },
-  // {
-  //   to: "/ncf",
-  //   label: "Gestion de NCF",
-  //   icon: Hash,
-  //   alwaysVisible: true, // ← siempre visible, sin importar permisos
-  // },
   {
     to: "/comprobantes",
     label: "Gestión de NCF",
     icon: Hash,
-    alwaysVisible: true, // ← siempre visible, sin importar permisos
+    alwaysVisible: true,
   },
-
   {
     to: "/clientes",
     label: "Clientes",
     icon: Users,
-    permission: "Clientes.Ver",
+    permission: P.Clientes.Ver,
   },
   {
     to: "/conduces",
     label: "Conduces",
     icon: MapPin,
-    permission: "Conduces.Ver",
+    permission: P.Conduces.Ver,
   },
   { divider: true },
   {
     to: "/productos",
     label: "Productos",
     icon: Package,
-    permission: "Productos.Ver",
+    permission: P.Productos.Ver,
   },
   {
     to: "/categorias",
     label: "Categorías",
     icon: Tag,
-    permission: "Categorias.Ver",
+    permission: P.Categorias.Ver,
   },
   {
     to: "/cuadres",
     label: "Cuadres",
     icon: TrendingUp,
-    permission: "Cuadres.Ver",
+    permission: P.Cuadres.Ver,
   },
   {
     to: "/reportes",
     label: "Reportes",
     icon: TrendingUp,
-    permission: "Reportes.Ver",
+    permission: P.Reportes.Ver,
   },
   { divider: true },
   {
     to: "/escuelas",
     label: "Escuelas",
     icon: UserCircle,
-    permission: "Escuelas.Ver",
+    permission: P.Escuelas.Ver,
   },
-  // {
-  //   to: "/menu-comida",
-  //   label: "Menú Comida",
-  //   icon: Utensils,
-  //   permission: "MenuComida.Ver",
-  // },
   {
     to: "/recetas",
     label: "Recetas",
     icon: ChefHat,
-    permission: "Recetas.Ver",
+    permission: P.Recetas.Ver,
   },
   {
     to: "/menu-semanal",
     label: "Menú Semanal",
     icon: CalendarDays,
-    permission: "MenuSemanal.Ver",
+    permission: P.MenuSemanal.Ver,
   },
   {
     to: "/postres",
     label: "Postres",
     icon: CakeSlice,
-    permission: "Postres.Ver",
+    permission: P.Postres.Ver,
   },
-
   { divider: true },
   {
     to: "/compras",
     label: "Compras",
     icon: ShoppingCart,
-    permission: "Compras.Ver",
+    permission: P.Compras.Ver,
   },
   {
     to: "/gastos",
     label: "Gastos",
     icon: DollarSign,
-    permission: "Gastos.Ver",
+    permission: P.Gastos.Ver,
   },
   { divider: true },
   {
     to: "/configuracion",
     label: "Configuración",
     icon: Settings,
-    permission: "Controles.Ver",
+    permission: P.Controles.Ver,
   },
   {
     to: "/usuarios",
     label: "Usuarios",
     icon: UserCircle,
-    permission: "Usuarios.Ver",
+    permission: P.Usuarios.Ver,
+  },
+  {
+    to: "/permisos",
+    label: "Permisos",
+    icon: Shield,
+    permission: P.Permisos.Ver,
   },
 ];
 
@@ -199,8 +198,8 @@ export function Sidebar({ collapsed, onToggle }) {
   const isAdmin = isAdminUser(user);
   const empresaNombre = user?.empresaNombre || "SALE GZ";
 
-  // Suscripción a los códigos: el sidebar se re-renderiza si cambian los permisos
-  const codigos = usePermisosStore((s) => s.codigos);
+  // ── Permisos ────────────────────────────────────────────────────
+  const { puedeVer, isSuper, loaded } = usePermiso();
 
   const isMobile = useMediaQuery("(max-width: 767px)");
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -210,21 +209,38 @@ export function Sidebar({ collapsed, onToggle }) {
   const navItems = useMemo(() => {
     const visibles = NAV_ITEMS.filter((item) => {
       if (item.divider) return true;
-      if (item.adminOnly && !isAdmin) return false;
+
+      // Opciones exclusivas para administradores.
+      if (item.adminOnly && !isAdmin && !isSuper) {
+        return false;
+      }
+
+      // Opciones siempre visibles.
       if (item.alwaysVisible) return true;
-      if (item.permission && !codigos.includes(item.permission)) return false;
-      return true;
+
+      // Opciones que solamente requieren autenticación.
+      if (item.permission == null) return true;
+
+      // Esperar a que los permisos estén cargados.
+      if (!loaded) return false;
+
+      // SuperAdmin tiene acceso completo.
+      if (isSuper) return true;
+
+      // Admin y Normal necesitan el permiso correspondiente.
+      return puedeVer(item.permission);
     });
 
-    // Quita divisores seguidos, al inicio o al final
-    return visibles.filter((item, i, arr) => {
+    // Eliminar divisores al inicio, al final o consecutivos.
+    return visibles.filter((item, index, arr) => {
       if (!item.divider) return true;
-      const prev = arr[i - 1];
-      const next = arr[i + 1];
-      return Boolean(prev && !prev.divider && next);
-    });
-  }, [codigos, isAdmin]);
 
+      const prev = arr[index - 1];
+      const next = arr[index + 1];
+
+      return Boolean(prev && !prev.divider && next && !next.divider);
+    });
+  }, [puedeVer, isAdmin, isSuper, loaded]);
   const handleLogout = async () => {
     await logout();
     navigate("/login");

@@ -1,4 +1,3 @@
- 
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "react-hot-toast";
@@ -7,6 +6,9 @@ import { useEffect } from "react";
 import { useThemeStore } from "./store/themeStore";
 import { useAuthStore } from "./store/authStore";
 import { usePermisosStore } from "./store/permisosStore";
+import { useCatalogoCompleto } from "./hooks/usePermisos";
+import { P, AUTHENTICATED } from "./hooks/usePermiso";
+import { PERMISSIONS_CHANGED_EVENT } from "./lib/tokenStorage";
 import { isAdminUser } from "./utils/auth";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import { PermissionRoute } from "./components/PermissionRoute";
@@ -31,7 +33,6 @@ import { CuentaPorCobrarPage } from "./pages/CuentaPorCobrarPage";
 import { CuentasPagarPage } from "./pages/CuentasPagarPage";
 import { OrdenesPage } from "./pages/OrdenesPage";
 import { NotasCreditoPage } from "./pages/NotasCreditoPage";
-// import { NcfPage } from "./pages/NcfPage";
 import { FiscalPage } from "./pages/FiscalPage";
 import { EscuelasPage } from "./pages/EscuelasPage";
 import { MenuComidaPage } from "./pages/MenuComidaPage";
@@ -42,10 +43,13 @@ import { ConducesPage } from "./pages/ConducesPage";
 import { NuevaFacturaPage } from "./pages/NuevaFacturaPage";
 import ComprobantesPage from "./pages/ComprobantesPage";
 import NuevaNotaCreditoPage from "./pages/NuevaNotaCreditoPage";
+import { PermisosPage } from "./pages/PermisosPage";
 
 const qc = new QueryClient({
   defaultOptions: { queries: { retry: 1, staleTime: 30_000 } },
 });
+
+// ── Guards por rol ───────────────────────────────────────────────
 
 function AdminRoute({ children }) {
   const { user } = useAuthStore();
@@ -64,6 +68,53 @@ function WelcomeRoute({ children }) {
   const isAdmin = isAdminUser(user);
   return isAdmin ? <Navigate to="/dashboard" replace /> : children;
 }
+
+// ── Sincronización de permisos ───────────────────────────────────
+
+/**
+ * Carga el catálogo completo de permisos al iniciar sesión.
+ * Se remonta cuando cambia el usuario actual.
+ */
+function CatalogoLoader() {
+  const { user } = useAuthStore();
+  useCatalogoCompleto();
+  return null;
+}
+
+/**
+ * Escucha PERMISSIONS_CHANGED_EVENT y:
+ *  - Refresca el usuario (nuevos permisos en el JWT)
+ *  - Recarga los permisos en el store
+ *  - Invalida las queries de catálogo
+ */
+function PermissionsSync() {
+  const cargarPermisos = usePermisosStore((s) => s.cargarPermisos);
+  const { user, refreshUser } = useAuthStore();
+
+  useEffect(() => {
+    const handler = async () => {
+      // 1) Refresca el usuario desde el backend (si authStore lo soporta)
+      if (refreshUser) {
+        await refreshUser();
+      }
+
+      // 2) Recarga los permisos en el store
+      const current = useAuthStore.getState().user;
+      if (current) cargarPermisos(current);
+
+      // 3) Invalida queries para que la UI se actualice
+      qc.invalidateQueries({ queryKey: ["permisos-catalogo-completo"] });
+      qc.invalidateQueries({ queryKey: ["permisos-catalogo-agrupado"] });
+    };
+
+    window.addEventListener(PERMISSIONS_CHANGED_EVENT, handler);
+    return () => window.removeEventListener(PERMISSIONS_CHANGED_EVENT, handler);
+  }, [cargarPermisos, refreshUser, user]);
+
+  return null;
+}
+
+// ── App ──────────────────────────────────────────────────────────
 
 export default function App() {
   const { init } = useThemeStore();
@@ -84,8 +135,7 @@ export default function App() {
     cargarPermisos(user);
   }, [user, cargarPermisos]);
 
-  // Mientras se intenta restaurar la sesión, no se renderizan las rutas
-  // (evita que ProtectedRoute mande al login por un instante).
+  // Mientras se intenta restaurar la sesión, no se renderizan las rutas.
   if (!ready) {
     return (
       <div
@@ -105,6 +155,10 @@ export default function App() {
   return (
     <QueryClientProvider client={qc}>
       <BrowserRouter>
+        {/* Sincronización de permisos */}
+        <CatalogoLoader />
+        <PermissionsSync />
+
         <Routes>
           <Route path="/login" element={<LoginPage />} />
           <Route path="/" element={<Navigate to="/dashboard" replace />} />
@@ -117,6 +171,7 @@ export default function App() {
               </ProtectedRoute>
             }
           >
+            {/* Dashboard / Welcome */}
             <Route
               path="dashboard"
               element={
@@ -133,10 +188,12 @@ export default function App() {
                 </NonAdminRoute>
               }
             />
+
+            {/* Clientes / Categorías / Productos */}
             <Route
               path="clientes"
               element={
-                <PermissionRoute permission="Clientes.Ver">
+                <PermissionRoute permission={P.Clientes.Ver}>
                   <ClientesPage />
                 </PermissionRoute>
               }
@@ -144,7 +201,7 @@ export default function App() {
             <Route
               path="categorias"
               element={
-                <PermissionRoute permission="Categorias.Ver">
+                <PermissionRoute permission={P.Categorias.Ver}>
                   <CategoriasPage />
                 </PermissionRoute>
               }
@@ -152,15 +209,17 @@ export default function App() {
             <Route
               path="productos"
               element={
-                <PermissionRoute permission="Productos.Ver">
+                <PermissionRoute permission={P.Productos.Ver}>
                   <ProductosPage />
                 </PermissionRoute>
               }
             />
+
+            {/* Facturas */}
             <Route
               path="facturas"
               element={
-                <PermissionRoute permission="Facturas.Ver">
+                <PermissionRoute permission={P.Facturas.Ver}>
                   <FacturasPage />
                 </PermissionRoute>
               }
@@ -168,27 +227,35 @@ export default function App() {
             <Route
               path="facturas/nueva"
               element={
-                <PermissionRoute permission="Facturas.Crear">
+                <PermissionRoute permission={P.Facturas.Crear}>
                   <NuevaFacturaPage />
                 </PermissionRoute>
               }
             />
             <Route
-              path="/facturas/editar/:facturaId"
-              element={<NuevaFacturaPage />}
+              path="facturas/editar/:facturaId"
+              element={
+                <PermissionRoute permission={P.Facturas.Editar}>
+                  <NuevaFacturaPage />
+                </PermissionRoute>
+              }
             />
+
+            {/* Cotizaciones */}
             <Route
               path="cotizaciones"
               element={
-                <PermissionRoute permission="Cotizaciones.Ver">
+                <PermissionRoute permission={P.Cotizaciones.Ver}>
                   <CotizacionesPage />
                 </PermissionRoute>
               }
             />
+
+            {/* Compras / Gastos / Cuadres / Reportes */}
             <Route
               path="compras"
               element={
-                <PermissionRoute permission="Compras.Ver">
+                <PermissionRoute permission={P.Compras.Ver}>
                   <ComprasPage />
                 </PermissionRoute>
               }
@@ -196,7 +263,7 @@ export default function App() {
             <Route
               path="gastos"
               element={
-                <PermissionRoute permission="Gastos.Ver">
+                <PermissionRoute permission={P.Gastos.Ver}>
                   <GastosPage />
                 </PermissionRoute>
               }
@@ -204,7 +271,7 @@ export default function App() {
             <Route
               path="cuadres"
               element={
-                <PermissionRoute permission="Cuadres.Ver">
+                <PermissionRoute permission={P.Cuadres.Ver}>
                   <CuadresPage />
                 </PermissionRoute>
               }
@@ -212,16 +279,26 @@ export default function App() {
             <Route
               path="reportes"
               element={
-                <PermissionRoute permission="Reportes.Ver">
+                <PermissionRoute permission={P.Reportes.Ver}>
                   <ReportesPage />
                 </PermissionRoute>
               }
             />
+
+            {/* Usuarios / Permisos / Configuración */}
             <Route
               path="usuarios"
               element={
-                <PermissionRoute permission="Usuarios.Ver">
+                <PermissionRoute permission={P.Usuarios.Ver}>
                   <UsuariosPage />
+                </PermissionRoute>
+              }
+            />
+            <Route
+              path="permisos"
+              element={
+                <PermissionRoute permission={P.Permisos.Ver}>
+                  <PermisosPage />
                 </PermissionRoute>
               }
             />
@@ -233,11 +310,15 @@ export default function App() {
                 </AdminRoute>
               }
             />
+
+            {/* Perfil */}
             <Route path="perfil" element={<PerfilPage />} />
+
+            {/* Cuentas por cobrar / pagar */}
             <Route
               path="cuentaporcobrar"
               element={
-                <PermissionRoute permission="Facturas.Ver">
+                <PermissionRoute permission={P.Facturas.Ver}>
                   <CuentaPorCobrarPage />
                 </PermissionRoute>
               }
@@ -245,34 +326,27 @@ export default function App() {
             <Route
               path="cuentas-pagar"
               element={
-                <PermissionRoute permission="Compras.Ver">
+                <PermissionRoute permission={P.Compras.Ver}>
                   <CuentasPagarPage />
                 </PermissionRoute>
               }
             />
+
+            {/* Órdenes (módulo sin respaldo en la API → solo autenticado) */}
             <Route
               path="ordenes"
               element={
-                <PermissionRoute permission="Ordenes.Ver">
+                <PermissionRoute permission={AUTHENTICATED}>
                   <OrdenesPage />
                 </PermissionRoute>
               }
             />
-            {/* <Route
-              path="notas-credito"
-              element={
-                <PermissionRoute permission="NotasCredito.Ver">
-                  <NotasCreditoPage />
-                </PermissionRoute>
-              }
-            /> */}
 
-
-            {/* LISTADO DE NOTAS DE CRÉDITO */}
+            {/* Notas de crédito */}
             <Route
               path="notas-credito"
               element={
-                <PermissionRoute permission="NotasCredito.Ver">
+                <PermissionRoute permission={P.NotasCredito.Ver}>
                   <NotasCreditoPage />
                 </PermissionRoute>
               }
@@ -280,7 +354,7 @@ export default function App() {
             <Route
               path="notas-credito/nueva"
               element={
-                <PermissionRoute permission="NotasCredito.Crear">
+                <PermissionRoute permission={P.NotasCredito.Crear}>
                   <NuevaNotaCreditoPage />
                 </PermissionRoute>
               }
@@ -288,16 +362,17 @@ export default function App() {
             <Route
               path="notas-credito/editar/:notaCreditoId"
               element={
-                <PermissionRoute permission="NotasCredito.Editar">
+                <PermissionRoute permission={P.NotasCredito.Editar}>
                   <NuevaNotaCreditoPage />
                 </PermissionRoute>
               }
             />
-             
+
+            {/* Escuelas / Menú / Recetas / Postres / Conduces */}
             <Route
               path="escuelas"
               element={
-                <PermissionRoute permission="Escuelas.Ver">
+                <PermissionRoute permission={P.Escuelas.Ver}>
                   <EscuelasPage />
                 </PermissionRoute>
               }
@@ -305,7 +380,7 @@ export default function App() {
             <Route
               path="menu-comida"
               element={
-                <PermissionRoute permission="MenuComida.Ver">
+                <PermissionRoute permission={P.MenuComida.Ver}>
                   <MenuComidaPage />
                 </PermissionRoute>
               }
@@ -313,7 +388,7 @@ export default function App() {
             <Route
               path="recetas"
               element={
-                <PermissionRoute permission="Recetas.Ver">
+                <PermissionRoute permission={P.Recetas.Ver}>
                   <RecetasPage />
                 </PermissionRoute>
               }
@@ -321,7 +396,7 @@ export default function App() {
             <Route
               path="menu-semanal"
               element={
-                <PermissionRoute permission="MenuSemanal.Ver">
+                <PermissionRoute permission={P.MenuSemanal.Ver}>
                   <MenuSemanalPage />
                 </PermissionRoute>
               }
@@ -329,7 +404,7 @@ export default function App() {
             <Route
               path="postres"
               element={
-                <PermissionRoute permission="Postres.Ver">
+                <PermissionRoute permission={P.Postres.Ver}>
                   <PostresPage />
                 </PermissionRoute>
               }
@@ -337,12 +412,14 @@ export default function App() {
             <Route
               path="conduces"
               element={
-                <PermissionRoute permission="Conduces.Ver">
+                <PermissionRoute permission={P.Conduces.Ver}>
                   <ConducesPage />
                 </PermissionRoute>
               }
             />
-            <Route path="/comprobantes" element={<ComprobantesPage />} />
+
+            {/* Comprobantes / Fiscal */}
+            <Route path="comprobantes" element={<ComprobantesPage />} />
             <Route
               path="fiscal"
               element={
